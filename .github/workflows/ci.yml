@@ -125,7 +125,7 @@ jobs:
         with:
           name: ssh-link-${{ matrix.platform }}
           path: |
-            src-tauri/target/release/bundle/
+            target/release/bundle/
           if-no-files-found: warn
 
   release:
