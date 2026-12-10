@@ -1,0 +1,63 @@
+//! ssh-link desktop shell (Tauri 2).
+
+mod commands;
+
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use ssh_link_core::{SessionEvent, SessionManager, Store};
+use tauri::{Emitter, Manager};
+use tokio::sync::mpsc;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+
+            let store = Store::new(data_dir.join("hosts.json"));
+            let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
+            let manager = SessionManager::new(events_tx);
+
+            app.manage(store);
+            app.manage(manager);
+
+            // Bridge core session events to the webview.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                while let Some(event) = events_rx.recv().await {
+                    match event {
+                        SessionEvent::Data { id, data } => {
+                            let b64 = BASE64.encode(&data);
+                            let _ =
+                                handle.emit("session:data", serde_json::json!({ "id": id, "data": b64 }));
+                        }
+                        SessionEvent::Exit { id, code } => {
+                            let _ = handle.emit("session:exit", serde_json::json!({ "id": id, "code": code }));
+                        }
+                        SessionEvent::Status { id, status, message } => {
+                            let _ = handle.emit(
+                                "session:status",
+                                serde_json::json!({ "id": id, "status": status.as_str(), "message": message }),
+                            );
+                        }
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_hosts,
+            commands::save_host,
+            commands::delete_host,
+            commands::import_hosts,
+            commands::export_hosts,
+            commands::session_start,
+            commands::session_write,
+            commands::session_resize,
+            commands::session_close,
+            commands::list_sessions,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
