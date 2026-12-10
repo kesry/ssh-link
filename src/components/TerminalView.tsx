@@ -57,14 +57,41 @@ const lightTheme = {
 
 const registry = new Map<string, Terminal>();
 
+/** Copy the terminal selection to the clipboard (plugin, then web fallback). */
+function copyFrom(term: Terminal | null) {
+  const sel = term?.getSelection();
+  if (!sel) return;
+  writeText(sel).catch(() => {
+    void navigator.clipboard.writeText(sel).catch(() => undefined);
+  });
+}
+
+/** Paste clipboard text into the terminal (plugin, then web fallback). */
+async function pasteInto(term: Terminal | null) {
+  if (!term) return;
+  try {
+    const text = await readText();
+    if (text) {
+      term.paste(text);
+      return;
+    }
+  } catch {
+    /* fall through to navigator.clipboard */
+  }
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) term.paste(text);
+  } catch {
+    /* clipboard unavailable */
+  }
+}
+
 export function clearTerminal(id: string) {
   registry.get(id)?.clear();
 }
 
 export function copySelection(id: string) {
-  const t = registry.get(id);
-  const sel = t?.getSelection();
-  if (sel) void writeText(sel).catch(() => undefined);
+  copyFrom(registry.get(id) ?? null);
 }
 
 export function focusTerminal(id: string) {
@@ -91,18 +118,12 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   }, []);
 
   const doCopy = () => {
-    const sel = termRef.current?.getSelection() ?? "";
-    if (sel) void writeText(sel).catch(() => undefined);
+    copyFrom(termRef.current);
     setMenu(null);
   };
 
   const doPaste = async () => {
-    try {
-      const text = await readText();
-      if (text) termRef.current?.paste(text);
-    } catch {
-      /* clipboard unavailable */
-    }
+    await pasteInto(termRef.current);
     setMenu(null);
   };
 
@@ -132,6 +153,26 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
+
+    // Terminal copy/paste shortcuts: Ctrl+Shift+C/V, plus Ctrl+C when there is
+    // a selection (so it copies instead of interrupting) and Ctrl+V to paste.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (!ctrl) return true;
+      if (e.code === "KeyC") {
+        if (e.shiftKey || term.hasSelection()) {
+          copyFrom(term);
+          return false;
+        }
+        return true; // no selection → send SIGINT
+      }
+      if (e.code === "KeyV") {
+        void pasteInto(term);
+        return false;
+      }
+      return true;
+    });
     try {
       fit.fit();
     } catch {
