@@ -125,7 +125,11 @@ jobs:
         with:
           name: ssh-link-${{ matrix.platform }}
           path: |
-            target/release/bundle/
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/bundle/rpm/*.rpm
           if-no-files-found: warn
 
   release:
