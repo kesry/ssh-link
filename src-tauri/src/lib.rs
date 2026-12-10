@@ -22,7 +22,7 @@ pub fn run() {
             app.manage(manager);
 
             // Bridge core session events to the webview.
-            let handle = app.handle().clone();
+            let handle = app.app_handle().clone();
             tauri::async_runtime::spawn(async move {
                 while let Some(event) = events_rx.recv().await {
                     match event {
