@@ -649,6 +649,18 @@ body.resizing .splitter::after {
   background: #0d1117;
 }
 
+/* Keep every session's terminal mounted so switching tabs never loses output.
+   Inactive sessions are hidden (not unmounted), so their scrollback survives. */
+.terminal-host {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.terminal-host.active {
+  display: block;
+}
+
 .terminal-pane {
   height: 100%;
   position: relative;

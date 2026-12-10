@@ -153,9 +153,15 @@ export default function App() {
               onClose={(id) => void closeSession(id)}
             />
             <div className="terminal-area">
-              {activeSession ? (
-                <TerminalView session={activeSession} />
-              ) : (
+              {sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className={`terminal-host ${s.id === activeId ? "active" : ""}`}
+                >
+                  <TerminalView session={s} />
+                </div>
+              ))}
+              {sessions.length === 0 && (
                 <div className="empty-state">
                   <div className="empty-mark">⚡</div>
                   <h1>SSH LINK</h1>
