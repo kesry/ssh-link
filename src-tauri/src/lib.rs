@@ -62,6 +62,9 @@ pub fn run() {
             commands::sftp_list,
             commands::sftp_read,
             commands::sftp_write,
+            commands::sftp_delete,
+            commands::sftp_rename,
+            commands::sftp_mkdir,
             commands::session_metrics,
         ])
         .run(tauri::generate_context!())

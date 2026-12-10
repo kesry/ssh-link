@@ -191,6 +191,21 @@ impl SessionManager {
         ssh::sftp_write(&handle, path, &data).await
     }
 
+    pub async fn sftp_delete(&self, id: &str, path: &str, is_dir: bool) -> Result<(), String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_delete(&handle, path, is_dir).await
+    }
+
+    pub async fn sftp_rename(&self, id: &str, from: &str, to: &str) -> Result<(), String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_rename(&handle, from, to).await
+    }
+
+    pub async fn sftp_mkdir(&self, id: &str, path: &str) -> Result<(), String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_mkdir(&handle, path).await
+    }
+
     pub async fn metrics(&self, id: &str) -> Result<Metrics, String> {
         let handle = self.handle_for(id)?;
         ssh::collect_metrics(&handle).await

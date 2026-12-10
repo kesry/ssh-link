@@ -25,6 +25,11 @@ export const api = {
   sftpRead: (id: string, path: string) => invoke<string>("sftp_read", { id, path }),
   sftpWrite: (id: string, path: string, data: string) =>
     invoke<void>("sftp_write", { id, path, data }),
+  sftpDelete: (id: string, path: string, isDir: boolean) =>
+    invoke<void>("sftp_delete", { id, path, isDir }),
+  sftpRename: (id: string, from: string, to: string) =>
+    invoke<void>("sftp_rename", { id, from, to }),
+  sftpMkdir: (id: string, path: string) => invoke<void>("sftp_mkdir", { id, path }),
   sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
 };
 

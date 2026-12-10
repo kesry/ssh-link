@@ -3,13 +3,14 @@ import { onSessionExit, onSessionStatus } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { ConnectionBar } from "./components/ConnectionBar";
-import { FileTree } from "./components/FileTree";
-import { TaskList } from "./components/TaskList";
+import { HostsPanel } from "./components/HostsPanel";
+import { DirPanel } from "./components/DirPanel";
 import { SystemPanel } from "./components/SystemPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalView } from "./components/TerminalView";
 import { CommandBar } from "./components/CommandBar";
-import { DirectoryTable } from "./components/DirectoryTable";
+import { SendPanel } from "./components/SendPanel";
+import { Splitter } from "./components/Splitter";
 import { StatusBar } from "./components/StatusBar";
 import { HostDialog } from "./components/HostDialog";
 
@@ -22,6 +23,10 @@ export default function App() {
     hostDialog,
     metrics,
     latencyMs,
+    leftWidth,
+    rightWidth,
+    hostsHeight,
+    sendHeight,
     init,
     setActive,
     closeSession,
@@ -33,6 +38,10 @@ export default function App() {
     refreshDir,
     upsertHost,
     closeHostDialog,
+    setLeftWidth,
+    setRightWidth,
+    setHostsHeight,
+    setSendHeight,
   } = store;
 
   useEffect(() => {
@@ -54,7 +63,6 @@ export default function App() {
     };
   }, [updateSessionStatus, removeSession]);
 
-  // Poll system metrics for the active session.
   useEffect(() => {
     if (!activeId) return;
     const timer = setInterval(() => void refreshMetrics(), 2000);
@@ -62,7 +70,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeId, refreshMetrics]);
 
-  // Sync the connection bar + file browser when the active session changes.
   useEffect(() => {
     if (!activeId) return;
     void syncConnectionFromActive();
@@ -80,11 +87,31 @@ export default function App() {
       <TopBar />
       <ConnectionBar />
       <div className="workspace">
-        <div className="left-col">
-          <FileTree />
-          <TaskList />
+        <div className="panel left-panel" style={{ width: leftWidth }}>
+          <div className="hosts-section" style={{ height: hostsHeight }}>
+            <HostsPanel />
+          </div>
+          <Splitter
+            orientation="horizontal"
+            value={hostsHeight}
+            min={90}
+            max={520}
+            onResize={setHostsHeight}
+          />
+          <div className="dir-section">
+            <DirPanel />
+          </div>
         </div>
-        <div className="center-col">
+
+        <Splitter
+          orientation="vertical"
+          value={leftWidth}
+          min={240}
+          max={600}
+          onResize={setLeftWidth}
+        />
+
+        <div className="panel center-panel">
           <TabBar
             sessions={sessions}
             activeId={activeId}
@@ -99,14 +126,36 @@ export default function App() {
               <div className="empty-state">
                 <div className="empty-mark">⚡</div>
                 <h1>SSH LINK</h1>
-                <p>在上方填写主机信息并点击「连接」，或从主机下拉中选择已保存的连接。</p>
+                <p>在上方填写主机信息并点击「连接」，或从左侧主机列表中选择已保存的连接。</p>
               </div>
             )}
           </div>
           <CommandBar />
-          <DirectoryTable />
+          <Splitter
+            orientation="horizontal"
+            value={sendHeight}
+            min={100}
+            max={400}
+            invert
+            onResize={setSendHeight}
+          />
+          <div className="send-section" style={{ height: sendHeight }}>
+            <SendPanel />
+          </div>
         </div>
-        <SystemPanel />
+
+        <Splitter
+          orientation="vertical"
+          value={rightWidth}
+          min={240}
+          max={600}
+          invert
+          onResize={setRightWidth}
+        />
+
+        <div className="panel right-panel" style={{ width: rightWidth }}>
+          <SystemPanel />
+        </div>
       </div>
       <StatusBar
         session={activeSession}

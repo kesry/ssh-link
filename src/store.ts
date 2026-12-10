@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { api } from "./api";
 import type { FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus } from "./types";
 
+export type Theme = "dark" | "light";
+
 interface ConnectionForm {
   host: string;
   port: number;
@@ -30,6 +32,12 @@ interface AppState {
   connection: ConnectionForm;
   hostDialog: HostDialogState;
 
+  theme: Theme;
+  leftWidth: number;
+  rightWidth: number;
+  hostsHeight: number;
+  sendHeight: number;
+
   init: () => Promise<void>;
   refreshHosts: () => Promise<void>;
   upsertHost: (host: HostConfig) => Promise<void>;
@@ -49,13 +57,28 @@ interface AppState {
   toggleExpand: (path: string) => Promise<void>;
   navigate: (path: string) => Promise<void>;
   refreshDir: () => Promise<void>;
+  deleteEntry: (entry: FileEntry) => Promise<void>;
+  renameEntry: (entry: FileEntry, newName: string) => Promise<void>;
+  mkdir: (name: string) => Promise<void>;
 
   refreshMetrics: () => Promise<void>;
   setConnection: (patch: Partial<ConnectionForm>) => void;
   syncConnectionFromActive: () => Promise<void>;
 
+  setTheme: (theme: Theme) => void;
+  toggleTheme: () => void;
+  setLeftWidth: (w: number) => void;
+  setRightWidth: (w: number) => void;
+  setHostsHeight: (h: number) => void;
+  setSendHeight: (h: number) => void;
+
   openHostDialog: (host?: HostConfig) => void;
   closeHostDialog: () => void;
+}
+
+const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
+if (typeof document !== "undefined") {
+  document.documentElement.setAttribute("data-theme", savedTheme);
 }
 
 export const useStore = create<AppState>()((set, get) => ({
@@ -73,6 +96,12 @@ export const useStore = create<AppState>()((set, get) => ({
   latencyMs: 0,
   connection: { host: "", port: 22, user: "", password: "" },
   hostDialog: { open: false },
+
+  theme: savedTheme,
+  leftWidth: 340,
+  rightWidth: 300,
+  hostsHeight: 200,
+  sendHeight: 170,
 
   init: async () => {
     const [hosts, sessions] = await Promise.all([api.listHosts(), api.listSessions()]);
@@ -100,7 +129,13 @@ export const useStore = create<AppState>()((set, get) => ({
 
   connectHost: async (hostId) => {
     const info = await api.sessionStart(hostId, 120, 30);
-    set((s) => ({ sessions: [...s.sessions, info], activeId: info.id, metrics: null, dirCache: {}, currentPath: "/" }));
+    set((s) => ({
+      sessions: [...s.sessions, info],
+      activeId: info.id,
+      metrics: null,
+      dirCache: {},
+      currentPath: "/",
+    }));
   },
 
   connectForm: async () => {
@@ -119,7 +154,13 @@ export const useStore = create<AppState>()((set, get) => ({
       notes: "",
     };
     const info = await api.sessionStartRaw(host, 120, 30);
-    set((s) => ({ sessions: [...s.sessions, info], activeId: info.id, metrics: null, dirCache: {}, currentPath: "/" }));
+    set((s) => ({
+      sessions: [...s.sessions, info],
+      activeId: info.id,
+      metrics: null,
+      dirCache: {},
+      currentPath: "/",
+    }));
   },
 
   saveForm: async () => {
@@ -196,6 +237,29 @@ export const useStore = create<AppState>()((set, get) => ({
     }
   },
 
+  deleteEntry: async (entry) => {
+    const { activeId, refreshDir } = get();
+    if (!activeId) return;
+    await api.sftpDelete(activeId, entry.path, entry.isDir);
+    await refreshDir();
+  },
+
+  renameEntry: async (entry, newName) => {
+    const { activeId, refreshDir } = get();
+    if (!activeId || !newName.trim()) return;
+    const parent = entry.path.replace(/\/[^/]+$/, "");
+    await api.sftpRename(activeId, entry.path, `${parent}/${newName.trim()}`);
+    await refreshDir();
+  },
+
+  mkdir: async (name) => {
+    const { activeId, currentPath, refreshDir } = get();
+    if (!activeId || !name.trim()) return;
+    const base = currentPath.replace(/\/$/, "");
+    await api.sftpMkdir(activeId, `${base}/${name.trim()}`);
+    await refreshDir();
+  },
+
   refreshMetrics: async () => {
     const { activeId } = get();
     if (!activeId) return;
@@ -204,7 +268,7 @@ export const useStore = create<AppState>()((set, get) => ({
       const m = await api.sessionMetrics(activeId);
       set({ metrics: m, latencyMs: Math.round(performance.now() - t0) });
     } catch {
-      /* session not ready yet */
+      /* not ready */
     }
   },
 
@@ -225,6 +289,18 @@ export const useStore = create<AppState>()((set, get) => ({
       });
     }
   },
+
+  setTheme: (theme) => {
+    localStorage.setItem("ssh-link-theme", theme);
+    document.documentElement.setAttribute("data-theme", theme);
+    set({ theme });
+  },
+  toggleTheme: () => get().setTheme(get().theme === "dark" ? "light" : "dark"),
+
+  setLeftWidth: (w) => set({ leftWidth: Math.max(240, Math.min(600, w)) }),
+  setRightWidth: (w) => set({ rightWidth: Math.max(240, Math.min(600, w)) }),
+  setHostsHeight: (h) => set({ hostsHeight: Math.max(80, h) }),
+  setSendHeight: (h) => set({ sendHeight: Math.max(90, h) }),
 
   openHostDialog: (host) => set({ hostDialog: { open: true, host } }),
   closeHostDialog: () => set({ hostDialog: { open: false } }),

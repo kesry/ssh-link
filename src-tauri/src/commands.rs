@@ -135,6 +135,35 @@ pub async fn sftp_write(
 }
 
 #[tauri::command]
+pub async fn sftp_delete(
+    manager: State<'_, SessionManager>,
+    id: String,
+    path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    manager.sftp_delete(&id, &path, is_dir).await
+}
+
+#[tauri::command]
+pub async fn sftp_rename(
+    manager: State<'_, SessionManager>,
+    id: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    manager.sftp_rename(&id, &from, &to).await
+}
+
+#[tauri::command]
+pub async fn sftp_mkdir(
+    manager: State<'_, SessionManager>,
+    id: String,
+    path: String,
+) -> Result<(), String> {
+    manager.sftp_mkdir(&id, &path).await
+}
+
+#[tauri::command]
 pub async fn session_metrics(
     manager: State<'_, SessionManager>,
     id: String,

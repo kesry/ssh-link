@@ -1,7 +1,11 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useStore } from "../store";
 
 export function TopBar() {
   const win = getCurrentWindow();
+  const theme = useStore((s) => s.theme);
+  const toggleTheme = useStore((s) => s.toggleTheme);
+
   return (
     <header className="topbar" data-tauri-drag-region>
       <div className="topbar-left" data-tauri-drag-region>
@@ -10,7 +14,9 @@ export function TopBar() {
         <span className="logo-sub">VPS 远程终端 · C 内核</span>
       </div>
       <div className="topbar-right">
-        <button className="win-btn" title="主题">🌙</button>
+        <button className="win-btn" title="切换主题" onClick={toggleTheme}>
+          {theme === "dark" ? "☀" : "🌙"}
+        </button>
         <button className="win-btn" title="通知">🔔</button>
         <button className="win-btn" title="设置">⚙</button>
         <span className="win-sep" />

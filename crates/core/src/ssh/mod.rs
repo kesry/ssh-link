@@ -302,6 +302,39 @@ pub async fn sftp_write(handle: &SharedHandle, path: &str, data: &[u8]) -> Resul
     Ok(())
 }
 
+/// Delete a remote file or directory.
+pub async fn sftp_delete(handle: &SharedHandle, path: &str, is_dir: bool) -> Result<(), String> {
+    let sftp = open_sftp(handle).await?;
+    let result = if is_dir {
+        sftp.remove_dir(path).await
+    } else {
+        sftp.remove_file(path).await
+    };
+    result.map_err(|e| format!("delete({path}) failed: {e}"))?;
+    let _ = sftp.close().await;
+    Ok(())
+}
+
+/// Rename / move a remote path.
+pub async fn sftp_rename(handle: &SharedHandle, from: &str, to: &str) -> Result<(), String> {
+    let sftp = open_sftp(handle).await?;
+    sftp.rename(from, to)
+        .await
+        .map_err(|e| format!("rename({from} -> {to}) failed: {e}"))?;
+    let _ = sftp.close().await;
+    Ok(())
+}
+
+/// Create a remote directory.
+pub async fn sftp_mkdir(handle: &SharedHandle, path: &str) -> Result<(), String> {
+    let sftp = open_sftp(handle).await?;
+    sftp.create_dir(path)
+        .await
+        .map_err(|e| format!("mkdir({path}) failed: {e}"))?;
+    let _ = sftp.close().await;
+    Ok(())
+}
+
 fn format_mode(mode: u32) -> String {
     let mut s = String::with_capacity(10);
     s.push(match mode & 0o170000 {
