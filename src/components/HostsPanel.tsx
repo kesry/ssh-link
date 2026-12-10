@@ -17,6 +17,7 @@ export function HostsPanel() {
     removeHost,
     testHost,
     settings,
+    openSettings,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -67,9 +68,14 @@ export function HostsPanel() {
         <span className="panel-title">🖥 主机</span>
         <button
           className="icon-btn"
-          title={canConnect ? "新建连接" : "请先在设置中配置数据保存位置"}
-          disabled={!canConnect}
-          onClick={() => openHostDialog()}
+          title={canConnect ? "新建连接" : "请先设置数据保存位置"}
+          onClick={() => {
+            if (!canConnect) {
+              openSettings("storage");
+              return;
+            }
+            openHostDialog();
+          }}
         >
           ＋
         </button>

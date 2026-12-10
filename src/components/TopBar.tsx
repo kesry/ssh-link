@@ -19,7 +19,7 @@ export function TopBar() {
           {theme === "dark" ? "☀" : "🌙"}
         </button>
         <button className="win-btn" title="通知">🔔</button>
-        <button className="win-btn" title="设置" onClick={openSettings}>⚙</button>
+        <button className="win-btn" title="设置" onClick={() => openSettings()}>⚙</button>
         <span className="win-sep" />
         <button className="win-btn" title="最小化" onClick={() => void win.minimize()}>—</button>
         <button className="win-btn" title="最大化" onClick={() => void win.toggleMaximize()}>▢</button>

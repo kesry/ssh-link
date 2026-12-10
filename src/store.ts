@@ -11,6 +11,8 @@ import type {
 
 export type Theme = "dark" | "light";
 
+export type SettingsTab = "storage" | "general" | "host";
+
 interface ConnectionForm {
   host: string;
   port: number;
@@ -31,6 +33,7 @@ interface AppState {
 
   settings: Settings;
   settingsOpen: boolean;
+  settingsTab: SettingsTab;
 
   dirCache: Record<string, FileEntry[]>;
   expanded: Record<string, boolean>;
@@ -78,7 +81,7 @@ interface AppState {
 
   loadSettings: () => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
-  openSettings: () => void;
+  openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
 
   setTheme: (theme: Theme) => void;
@@ -111,6 +114,7 @@ export const useStore = create<AppState>()((set, get) => ({
     keepaliveInterval: 30,
   },
   settingsOpen: false,
+  settingsTab: "storage",
 
   dirCache: {},
   expanded: { "/": true },
@@ -351,7 +355,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set({ settings: saved, theme });
   },
 
-  openSettings: () => set({ settingsOpen: true }),
+  openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab ?? "storage" }),
   closeSettings: () => set({ settingsOpen: false }),
 
   setTheme: (theme) => {

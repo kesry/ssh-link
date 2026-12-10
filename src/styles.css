@@ -1463,3 +1463,28 @@ body.resizing .splitter::after {
 .terminal-pane.dark {
   background: #0d1117;
 }
+
+/* ---------- Directory picker ---------- */
+.dir-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dir-picker input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dir-picker .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.settings-content code {
+  font-family: monospace;
+  background: var(--bg-elev-2);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 11.5px;
+}

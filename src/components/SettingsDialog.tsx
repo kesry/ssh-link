@@ -1,11 +1,23 @@
 import { useEffect, useState } from "react";
-import { useStore } from "../store";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useStore, type SettingsTab } from "../store";
 import type { Settings } from "../types";
 
+const FONT_PRESETS: Array<{ name: string; value: string }> = [
+  { name: "JetBrains Mono", value: "'JetBrains Mono', Menlo, Consolas, monospace" },
+  { name: "Fira Code", value: "'Fira Code', Menlo, Consolas, monospace" },
+  { name: "Cascadia Code", value: "'Cascadia Code', Consolas, monospace" },
+  { name: "Source Code Pro", value: "'Source Code Pro', Menlo, monospace" },
+  { name: "Consolas", value: "Consolas, 'Courier New', monospace" },
+  { name: "Menlo / Monaco", value: "Menlo, Monaco, monospace" },
+  { name: "Courier New", value: "'Courier New', Courier, monospace" },
+  { name: "系统等宽字体", value: "monospace" },
+];
+
 export function SettingsDialog() {
-  const { settings, saveSettings, closeSettings } = useStore();
+  const { settings, settingsTab, saveSettings, closeSettings } = useStore();
   const [form, setForm] = useState<Settings>(settings);
-  const [tab, setTab] = useState<"general" | "host" | "storage">("storage");
+  const [tab, setTab] = useState<SettingsTab>(settingsTab);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -13,6 +25,21 @@ export function SettingsDialog() {
 
   const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  const pickDir = async () => {
+    try {
+      const picked = await open({
+        directory: true,
+        multiple: false,
+        title: "选择数据保存位置",
+      });
+      if (typeof picked === "string" && picked.trim()) {
+        set("dataDir", picked);
+      }
+    } catch (e) {
+      setError(`打开文件夹选择器失败：${String(e)}`);
+    }
+  };
 
   const submit = async () => {
     setError("");
@@ -29,6 +56,10 @@ export function SettingsDialog() {
       setError(String(e));
     }
   };
+
+  const presetValue = FONT_PRESETS.some((p) => p.value === form.fontFamily)
+    ? form.fontFamily
+    : "";
 
   return (
     <div className="dialog-backdrop" onMouseDown={closeSettings}>
@@ -59,22 +90,25 @@ export function SettingsDialog() {
           <div className="settings-content">
             {tab === "storage" && (
               <>
-                <label className="field">
+                <div className="field">
                   <span>
                     数据保存位置 <em>*</em>
                   </span>
-                  <input
-                    value={form.dataDir ?? ""}
-                    onChange={(e) => set("dataDir", e.target.value)}
-                    placeholder="例如 D:\\ssh-link-data 或 /home/user/.ssh-link"
-                  />
+                  <div className="dir-picker">
+                    <input
+                      value={form.dataDir ?? ""}
+                      onChange={(e) => set("dataDir", e.target.value)}
+                      placeholder="点击「浏览…」选择文件夹，或直接输入路径"
+                    />
+                    <button className="btn" onClick={() => void pickDir()}>
+                      浏览…
+                    </button>
+                  </div>
                   <small className="field-hint">
                     主机、用户名与密码会以 AES-256-GCM 加密后保存在此目录下的 hosts.enc，不会明文落盘。
                   </small>
-                </label>
-                <div className="settings-note">
-                  未设置数据保存位置时，不允许创建连接。
                 </div>
+                <div className="settings-note">未设置数据保存位置时，不允许创建连接。</div>
               </>
             )}
 
@@ -97,13 +131,32 @@ export function SettingsDialog() {
                     </button>
                   </div>
                 </div>
-                <label className="field">
+
+                <div className="field">
                   <span>终端字体</span>
+                  <select
+                    value={presetValue}
+                    onChange={(e) => set("fontFamily", e.target.value)}
+                  >
+                    <option value="" disabled>
+                      选择常用字体…
+                    </option>
+                    {FONT_PRESETS.map((p) => (
+                      <option key={p.name} value={p.value}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     value={form.fontFamily}
                     onChange={(e) => set("fontFamily", e.target.value)}
+                    placeholder="也可直接输入字体名或 CSS font-family"
                   />
-                </label>
+                  <small className="field-hint">
+                    可从上方的常用字体中选择，或直接输入自定义字体（如 <code>Fira Code</code>）。
+                  </small>
+                </div>
+
                 <label className="field narrow">
                   <span>终端字号</span>
                   <input
