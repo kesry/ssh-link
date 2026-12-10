@@ -273,7 +273,17 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       const sessions = s.sessions.filter((x) => x.id !== id);
       const activeId = s.activeId === id ? (sessions.at(-1)?.id ?? null) : s.activeId;
-      return { sessions, activeId };
+      // Last session closed → reset directory + system panel to idle state.
+      return activeId === null
+        ? {
+            sessions,
+            activeId,
+            metrics: null,
+            latencyMs: 0,
+            currentPath: "/",
+            dirCache: {},
+          }
+        : { sessions, activeId };
     });
   },
 
@@ -288,7 +298,17 @@ export const useStore = create<AppState>()((set, get) => ({
     set((s) => {
       const sessions = s.sessions.filter((x) => x.id !== id);
       const activeId = s.activeId === id ? (sessions.at(-1)?.id ?? null) : s.activeId;
-      return { sessions, activeId };
+      // Last session gone → reset directory + system panel to idle state.
+      return activeId === null
+        ? {
+            sessions,
+            activeId,
+            metrics: null,
+            latencyMs: 0,
+            currentPath: "/",
+            dirCache: {},
+          }
+        : { sessions, activeId };
     }),
 
   loadDir: async (path) => {
