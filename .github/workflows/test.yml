@@ -17,7 +17,7 @@ jobs:
   # 1) 代码质量：格式 + Clippy（warning 视为错误）
   lint:
     name: 静态检查 (fmt + clippy)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -46,7 +46,7 @@ jobs:
   # 2) 单元测试 + 功能验证（核心库）
   test:
     name: 功能验证 (core)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -74,7 +74,7 @@ jobs:
   # 3) 前端验证：类型检查 + 生产构建
   frontend:
     name: 功能验证 (前端)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -112,7 +112,7 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x86_64
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: linux-x86_64
           - os: ubuntu-24.04-arm
             platform: linux-aarch64

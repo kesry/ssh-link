@@ -20,7 +20,7 @@ jobs:
   # 出包前先跑一遍功能验证，验证不通过则不出包。
   verify:
     name: 出包前验证
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -77,7 +77,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             bundles: "nsis"
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             platform: linux-x86_64
             bundles: "deb appimage"
           - os: ubuntu-24.04-arm
@@ -137,7 +137,7 @@ jobs:
   release:
     name: 发布到 Release
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: 下载全部安装包
         uses: actions/download-artifact@v4
