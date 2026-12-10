@@ -30,6 +30,10 @@ interface ConnectionForm {
 interface HostDialogState {
   open: boolean;
   host?: HostConfig;
+  /** Preset group (used by the group "+" button). */
+  presetGroup?: string;
+  /** Preset connection kind (used by the serial-group "+" button). */
+  presetKind?: "ssh" | "serial";
 }
 
 interface AppState {
@@ -100,8 +104,9 @@ interface AppState {
   setHostsHeight: (h: number) => void;
   setSendHeight: (h: number) => void;
 
-  openHostDialog: (host?: HostConfig) => void;
+  openHostDialog: (host?: HostConfig, preset?: { group?: string; kind?: "ssh" | "serial" }) => void;
   closeHostDialog: () => void;
+  moveHostToGroup: (hostId: string, group: string) => Promise<void>;
 }
 
 const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
@@ -464,8 +469,24 @@ export const useStore = create<AppState>()((set, get) => ({
     persistLayout(get());
   },
 
-  openHostDialog: (host) => set({ hostDialog: { open: true, host } }),
+  openHostDialog: (host, preset) =>
+    set({
+      hostDialog: {
+        open: true,
+        host,
+        presetGroup: preset?.group,
+        presetKind: preset?.kind,
+      },
+    }),
   closeHostDialog: () => set({ hostDialog: { open: false } }),
+
+  moveHostToGroup: async (hostId, group) => {
+    const host = get().hosts.find((h) => h.id === hostId);
+    if (!host) return;
+    const clean: HostConfig = { ...host, group };
+    await api.saveHost(clean);
+    await get().refreshHosts();
+  },
 }));
 
 /** Persist the resizable-panel sizes so a restart keeps the user's layout. */

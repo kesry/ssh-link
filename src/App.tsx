@@ -206,6 +206,8 @@ export default function App() {
       {hostDialog.open && (
         <HostDialog
           host={hostDialog.host}
+          presetGroup={hostDialog.presetGroup}
+          presetKind={hostDialog.presetKind}
           onSave={(h) => {
             void upsertHost(h);
             closeHostDialog();

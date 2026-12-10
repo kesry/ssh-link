@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { emptyHost, type AuthMethod, type HostConfig } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
+import { useStore } from "../store";
 
 const BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
@@ -18,10 +19,14 @@ type FieldKey =
 
 export function HostDialog({
   host,
+  presetGroup,
+  presetKind,
   onSave,
   onClose,
 }: {
   host?: HostConfig;
+  presetGroup?: string;
+  presetKind?: "ssh" | "serial";
   onSave: (host: HostConfig) => void;
   onClose: () => void;
 }) {
@@ -29,13 +34,20 @@ export function HostDialog({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const [ports, setPorts] = useState<string[]>([]);
+  const hosts = useStore((s) => s.hosts);
 
   useEffect(() => {
-    if (host && host.id) setForm({ ...host });
-    else setForm(emptyHost());
+    if (host && host.id) {
+      setForm({ ...host });
+    } else {
+      const base = emptyHost();
+      if (presetKind) base.kind = presetKind;
+      if (presetGroup) base.group = presetGroup;
+      setForm(base);
+    }
     setTouched({});
     setSubmitted(false);
-  }, [host]);
+  }, [host, presetGroup, presetKind]);
 
   // Auto-detect serial ports for the dropdown.
   useEffect(() => {
@@ -48,6 +60,12 @@ export function HostDialog({
   const setAuth = (auth: AuthMethod) => setForm((f) => ({ ...f, auth }));
 
   const isSerial = form.kind === "serial";
+
+  // Existing group names (for the group dropdown), excluding built-ins handled
+  // by the tree (they're still valid plain group strings here).
+  const groupOptions = Array.from(new Set(hosts.map((h) => h.group.trim()).filter(Boolean))).map(
+    (g) => ({ value: g, label: g }),
+  );
 
   // Required fields: name always; host/user for ssh; serialPort for serial.
   // Password may be empty (prompted at connect time); group is optional.
@@ -118,11 +136,19 @@ export function HostDialog({
 
           <label className="field">
             <span>分组（可选）</span>
-            <input
-              value={form.group}
-              onChange={(e) => set("group", e.target.value)}
-              placeholder="留空则不分组"
-            />
+            <div className="combo-input">
+              <input
+                value={form.group}
+                onChange={(e) => set("group", e.target.value)}
+                placeholder="留空则不分组"
+              />
+              <Dropdown
+                value={groupOptions.some((g) => g.value === form.group) ? form.group : ""}
+                onChange={(v) => set("group", v)}
+                placeholder="选择已有"
+                options={groupOptions}
+              />
+            </div>
           </label>
 
           {!isSerial ? (

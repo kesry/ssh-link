@@ -8,6 +8,10 @@ interface MenuState {
   host: HostConfig;
 }
 
+// Built-in group sentinels rendered by the tree (not stored on the host).
+const GROUP_UNGROUPED = "\u0000ungrouped";
+const GROUP_SERIAL = "\u0000serial";
+
 export function HostsPanel() {
   const {
     hosts,
@@ -16,11 +20,14 @@ export function HostsPanel() {
     openHostDialog,
     removeHost,
     testHost,
+    moveHostToGroup,
     settings,
     openSettings,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   useEffect(() => {
     const close = () => setMenu(null);
@@ -31,24 +38,79 @@ export function HostsPanel() {
   const connectedHostIds = new Set(sessions.map((s) => s.hostId));
   const canConnect = !!settings.dataDir;
 
-  // group hosts: "分组 > 名称"; hosts without a group appear at the top level
-  const groups = new Map<string, HostConfig[]>();
+  // Partition hosts into: custom groups, ungrouped (ssh+serial with no group),
+  // and ungrouped serial (shown under a dedicated 串口 group).
+  const customGroups = new Map<string, HostConfig[]>();
   const ungrouped: HostConfig[] = [];
+  const ungroupedSerial: HostConfig[] = [];
+
   for (const h of hosts) {
     if (h.group.trim()) {
-      const list = groups.get(h.group) ?? [];
+      const list = customGroups.get(h.group) ?? [];
       list.push(h);
-      groups.set(h.group, list);
+      customGroups.set(h.group, list);
+    } else if (h.kind === "serial") {
+      ungroupedSerial.push(h);
     } else {
       ungrouped.push(h);
     }
   }
 
+  // Ordered list of sections: built-in 未分组 / 串口 / custom groups.
+  const sections: Array<{ key: string; title: string; list: HostConfig[]; builtin: boolean }> = [
+    { key: GROUP_UNGROUPED, title: "未分组", list: ungrouped, builtin: true },
+    { key: GROUP_SERIAL, title: "串口", list: ungroupedSerial, builtin: true },
+    ...[...customGroups.entries()].map(([group, list]) => ({
+      key: group,
+      title: group,
+      list,
+      builtin: false,
+    })),
+  ];
+
+  const newFromGroup = (section: { key: string; builtin: boolean }) => {
+    if (!canConnect) {
+      openSettings("storage");
+      return;
+    }
+    if (section.key === GROUP_SERIAL) {
+      openHostDialog(undefined, { kind: "serial" });
+    } else if (section.builtin) {
+      openHostDialog();
+    } else {
+      openHostDialog(undefined, { group: section.key });
+    }
+  };
+
+  const onDropToGroup = (section: { key: string; builtin: boolean }) => {
+    setDropTarget(null);
+    const id = dragId;
+    setDragId(null);
+    if (!id) return;
+    // Dragging into 未分组/串口 clears the group; custom groups set it.
+    const targetGroup = section.builtin ? "" : section.key;
+    void moveHostToGroup(id, targetGroup);
+  };
+
   const renderHost = (h: HostConfig, depth: number) => (
     <div
-      className="tree-host"
+      className={`tree-host ${dragId === h.id ? "dragging" : ""}`}
       key={h.id}
+      draggable
       style={{ paddingLeft: 8 + depth * 14 }}
+      onDragStart={(e) => {
+        setDragId(h.id);
+        e.dataTransfer.effectAllowed = "move";
+        try {
+          e.dataTransfer.setData("text/plain", h.id);
+        } catch {
+          /* ignore */
+        }
+      }}
+      onDragEnd={() => {
+        setDragId(null);
+        setDropTarget(null);
+      }}
       onDoubleClick={() => canConnect && void connectHost(h.id)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -82,20 +144,51 @@ export function HostsPanel() {
       </div>
       <div className="hosts-body">
         {hosts.length === 0 && <div className="hosts-empty">暂无保存的主机</div>}
-        {ungrouped.map((h) => renderHost(h, 0))}
-        {[...groups.entries()].map(([group, list]) => (
-          <div className="tree-group" key={group}>
+
+        {sections.map((section) => {
+          const isCollapsed = collapsed[section.key];
+          return (
             <div
-              className="tree-group-head"
-              onClick={() => setCollapsed((c) => ({ ...c, [group]: !c[group] }))}
+              className={`tree-group ${dropTarget === section.key ? "drop-target" : ""}`}
+              key={section.key}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropTarget(section.key);
+              }}
+              onDragLeave={() => setDropTarget((t) => (t === section.key ? null : t))}
+              onDrop={() => onDropToGroup(section)}
             >
-              <span className="tree-arrow">{collapsed[group] ? "▸" : "▾"}</span>
-              <span className="tree-group-name">{group}</span>
-              <span className="tree-count">{list.length}</span>
+              <div
+                className="tree-group-head"
+                onClick={() =>
+                  setCollapsed((c) => ({ ...c, [section.key]: !c[section.key] }))
+                }
+              >
+                <span className="tree-arrow">{isCollapsed ? "▸" : "▾"}</span>
+                <span className={`tree-group-name ${section.builtin ? "builtin" : ""}`}>
+                  {section.title}
+                </span>
+                <span className="tree-count">{section.list.length}</span>
+                <button
+                  className="icon-btn group-add"
+                  title={section.key === GROUP_SERIAL ? "新建串口连接" : "新建连接"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    newFromGroup(section);
+                  }}
+                >
+                  ＋
+                </button>
+              </div>
+              {!isCollapsed &&
+                (section.list.length === 0 ? (
+                  <div className="tree-group-empty">拖入主机到此分组</div>
+                ) : (
+                  section.list.map((h) => renderHost(h, 1))
+                ))}
             </div>
-            {!collapsed[group] && list.map((h) => renderHost(h, 1))}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {menu && (

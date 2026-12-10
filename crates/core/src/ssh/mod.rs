@@ -607,7 +607,7 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
     procs.truncate(15);
     m.processes = procs;
 
-    // Disks
+    // Disks (flat df list kept for legacy fallback)
     if let Some(df) = secs.get("DF") {
         for line in df.lines().skip(1) {
             let fields: Vec<&str> = line.split_whitespace().collect();
@@ -634,8 +634,8 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
         m.disks.truncate(16);
     }
 
-    // Physical disk tree from lsblk
-    m.disks_tree = parse_lsblk(secs.get("LSBLK"));
+    // Physical disk tree from lsblk, with df usage merged into partitions.
+    m.disks_tree = parse_lsblk(secs.get("LSBLK"), secs.get("DF"));
 
     // Current working directory reported by the shell
     m.cwd = secs
@@ -684,7 +684,7 @@ fn parse_proc_names(text: Option<&String>) -> HashMap<u32, String> {
 }
 
 /// Parse `lsblk -b -P` into physical disks (type=disk) with their partitions.
-fn parse_lsblk(text: Option<&String>) -> Vec<PhysicalDisk> {
+fn parse_lsblk(text: Option<&String>, df_text: Option<&String>) -> Vec<PhysicalDisk> {
     let mut disks: Vec<PhysicalDisk> = Vec::new();
     let mut parts: Vec<DiskPart> = Vec::new();
     let Some(text) = text else {
@@ -732,15 +732,87 @@ fn parse_lsblk(text: Option<&String>) -> Vec<PhysicalDisk> {
         }
     }
 
+    // Merge df usage into partitions by mountpoint (and by device name fallback).
+    let df_by_mount: HashMap<String, DiskInfo> = df_text
+        .map(|df| {
+            df.lines()
+                .skip(1)
+                .filter_map(|line| {
+                    let f: Vec<&str> = line.split_whitespace().collect();
+                    if f.len() < 6 {
+                        return None;
+                    }
+                    let total: u64 = f[1].parse().ok()?;
+                    let used: u64 = f[2].parse().ok()?;
+                    let mount = f[5].to_string();
+                    let percent = f[4].trim_end_matches('%').parse().unwrap_or(0.0);
+                    Some((
+                        mount.clone(),
+                        DiskInfo {
+                            mount,
+                            used,
+                            total,
+                            percent,
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    for part in parts.iter_mut() {
+        if let Some(mount) = &part.mountpoint {
+            if let Some(d) = df_by_mount.get(mount) {
+                part.used = d.used;
+                part.total = d.total;
+                part.percent = d.percent;
+            }
+        }
+    }
+
     // Attach partitions to disks by name prefix (e.g. mmcblk0p1 -> mmcblk0).
+    let mut attached = std::collections::HashSet::new();
     for part in parts {
         for disk in disks.iter_mut() {
             if part.name != disk.name && part.name.starts_with(&disk.name) {
+                attached.insert(part.name.clone());
                 disk.parts.push(part.clone());
                 break;
             }
         }
     }
+
+    // Physical disks are ordered so the one hosting "/" (current system) comes
+    // first, then others. A partition whose filesystem isn't a child by name
+    // (e.g. /dev/root on Alpine) gets attached to the disk that holds "/".
+    let root_part = disks
+        .iter()
+        .flat_map(|d| d.parts.iter())
+        .find(|p| p.mountpoint.as_deref() == Some("/"));
+    if root_part.is_none() {
+        // /dev/root is not a NAME= child of any disk: attach it to the first
+        // disk so the current-system disk still surfaces on top.
+        if let (Some(df_root), Some(first)) = (df_by_mount.get("/"), disks.first_mut()) {
+            first.parts.insert(
+                0,
+                DiskPart {
+                    name: "root".to_string(),
+                    mountpoint: Some("/".to_string()),
+                    used: df_root.used,
+                    total: df_root.total,
+                    percent: df_root.percent,
+                },
+            );
+        }
+    }
+
+    // Sort: disk containing "/" first.
+    disks.sort_by_key(|d| {
+        let has_root = d.parts.iter().any(|p| p.mountpoint.as_deref() == Some("/"));
+        (!has_root) as u8
+    });
+
+    let _ = attached;
     disks
 }
 

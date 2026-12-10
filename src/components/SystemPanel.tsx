@@ -183,15 +183,12 @@ export function SystemPanel() {
                     {disk.model && <span className="disk-group-model ellipsis">{disk.model}</span>}
                     <span className="disk-group-size">{formatBytes(disk.size)}</span>
                   </div>
-                  {disk.parts.length === 0 && (
-                    <div className="disk-empty">未挂载分区</div>
-                  )}
-                  {disk.parts.map((p) => {
-                    const mount = p.mountpoint ?? p.name;
-                    return (
+                  {disk.parts
+                    .filter((p) => p.mountpoint)
+                    .map((p) => (
                       <div className="disk" key={p.name}>
                         <div className="disk-head">
-                          <span className="disk-mount">└ {mount}</span>
+                          <span className="disk-mount">└ {p.mountpoint}</span>
                           <span className="disk-pct">{Math.round(p.percent)}%</span>
                         </div>
                         <Bar
@@ -202,8 +199,10 @@ export function SystemPanel() {
                           {formatBytes(p.used)} / {formatBytes(p.total)}
                         </div>
                       </div>
-                    );
-                  })}
+                    ))}
+                  {disk.parts.filter((p) => p.mountpoint).length === 0 && (
+                    <div className="disk-empty">无已挂载分区</div>
+                  )}
                 </div>
               ))
             : m.disks.map((d) => (
