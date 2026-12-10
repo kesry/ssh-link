@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { emptyHost, type AuthMethod, type HostConfig } from "../types";
 import { api } from "../api";
+import { Dropdown } from "./Dropdown";
 
 const BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
@@ -253,29 +254,33 @@ export function HostDialog({
                     onChange={(e) => set("serialPort", e.target.value)}
                     onBlur={() => markTouched("serialPort")}
                     placeholder="COM3 / /dev/ttyUSB0"
-                    list="serial-port-list"
                   />
-                  <datalist id="serial-port-list">
-                    {ports.map((p) => (
-                      <option key={p} value={p} />
-                    ))}
-                  </datalist>
+                  {ports.length > 0 && (
+                    <Dropdown
+                      value={ports.includes(form.serialPort) ? form.serialPort : ""}
+                      onChange={(v) => set("serialPort", v)}
+                      placeholder="已检测"
+                      options={ports.map((p) => ({ value: p, label: p }))}
+                    />
+                  )}
                 </div>
                 {showError("serialPort") && <small className="field-error">请填写串口设备</small>}
               </label>
               <div className="field-row">
                 <label className="field">
                   <span>波特率</span>
-                  <input
-                    value={form.baudRate}
-                    onChange={(e) => set("baudRate", Number(e.target.value) || 115200)}
-                    list="baud-list"
-                  />
-                  <datalist id="baud-list">
-                    {BAUDS.map((b) => (
-                      <option key={b} value={b} />
-                    ))}
-                  </datalist>
+                  <div className="combo-input">
+                    <input
+                      value={form.baudRate}
+                      onChange={(e) => set("baudRate", Number(e.target.value) || 115200)}
+                    />
+                    <Dropdown
+                      value={BAUDS.includes(form.baudRate) ? String(form.baudRate) : ""}
+                      onChange={(v) => set("baudRate", Number(v))}
+                      placeholder="常用"
+                      options={BAUDS.map((b) => ({ value: String(b), label: String(b) }))}
+                    />
+                  </div>
                 </label>
                 <label className="field narrow">
                   <span>数据位</span>
@@ -295,14 +300,15 @@ export function HostDialog({
                 </label>
                 <label className="field narrow">
                   <span>校验</span>
-                  <select
+                  <Dropdown
                     value={form.parity}
-                    onChange={(e) => set("parity", e.target.value)}
-                  >
-                    <option value="none">无</option>
-                    <option value="odd">奇</option>
-                    <option value="even">偶</option>
-                  </select>
+                    onChange={(v) => set("parity", v)}
+                    options={[
+                      { value: "none", label: "无" },
+                      { value: "odd", label: "奇" },
+                      { value: "even", label: "偶" },
+                    ]}
+                  />
                 </label>
               </div>
             </>

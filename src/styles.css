@@ -1245,6 +1245,11 @@ body.resizing .splitter::after {
   border-color: var(--accent);
 }
 
+.field .dropdown {
+  width: 100%;
+  flex: none;
+}
+
 .field.narrow {
   width: 110px;
 }
@@ -1766,8 +1771,33 @@ body.resizing .splitter::after {
   white-space: nowrap;
 }
 
+.dropdown-value.placeholder {
+  color: var(--text-dim);
+}
+
+.dropdown.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.combo-input {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
 .combo-input input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+.combo-input .dropdown {
+  flex: 0 0 120px;
+  width: 120px;
+}
+
+.dropdown-trigger {
+  height: 100%;
 }
 
 /* ---------- Process table ---------- */

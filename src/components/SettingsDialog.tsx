@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useStore, type SettingsTab } from "../store";
 import type { Settings } from "../types";
+import { Dropdown } from "./Dropdown";
 
 const FONT_PRESETS: Array<{ name: string; value: string }> = [
   { name: "JetBrains Mono", value: "'JetBrains Mono', Menlo, Consolas, monospace" },
@@ -134,19 +135,15 @@ export function SettingsDialog() {
 
                 <div className="field">
                   <span>终端字体</span>
-                  <select
+                  <Dropdown
                     value={presetValue}
-                    onChange={(e) => set("fontFamily", e.target.value)}
-                  >
-                    <option value="" disabled>
-                      选择常用字体…
-                    </option>
-                    {FONT_PRESETS.map((p) => (
-                      <option key={p.name} value={p.value}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => set("fontFamily", v)}
+                    placeholder="选择常用字体…"
+                    options={FONT_PRESETS.map((p) => ({
+                      value: p.value,
+                      label: p.name,
+                    }))}
+                  />
                   <input
                     value={form.fontFamily}
                     onChange={(e) => set("fontFamily", e.target.value)}

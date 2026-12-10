@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
+import { Dropdown } from "./Dropdown";
 
 function Gauge({ percent, color }: { percent: number; color: string }) {
   const p = Math.max(0, Math.min(100, percent || 0));
@@ -37,60 +38,6 @@ function Bar({ percent, color }: { percent: number; color: string }) {
   return (
     <div className="bar">
       <div className="bar-fill" style={{ width: `${p}%`, background: color }} />
-    </div>
-  );
-}
-
-/** Theme-aware dropdown (replaces the ugly native <select> popup). */
-function Dropdown({
-  value,
-  options,
-  onChange,
-}: {
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, []);
-
-  const selected = options.find((o) => o.value === value);
-
-  return (
-    <div className="dropdown" ref={ref}>
-      <button
-        type="button"
-        className="dropdown-trigger"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="ellipsis">{selected?.label ?? value}</span>
-        <span className="dropdown-caret">▾</span>
-      </button>
-      {open && (
-        <div className="ctx-menu dropdown-menu">
-          {options.map((o) => (
-            <div
-              key={o.value}
-              className={`ctx-item ${o.value === value ? "selected" : ""}`}
-              onClick={() => {
-                onChange(o.value);
-                setOpen(false);
-              }}
-            >
-              <span>{o.label}</span>
-              {o.value === value && <span className="ctx-check">✓</span>}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
