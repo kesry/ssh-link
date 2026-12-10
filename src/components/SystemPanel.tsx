@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
 
@@ -37,6 +37,60 @@ function Bar({ percent, color }: { percent: number; color: string }) {
   return (
     <div className="bar">
       <div className="bar-fill" style={{ width: `${p}%`, background: color }} />
+    </div>
+  );
+}
+
+/** Theme-aware dropdown (replaces the ugly native <select> popup). */
+function Dropdown({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, []);
+
+  const selected = options.find((o) => o.value === value);
+
+  return (
+    <div className="dropdown" ref={ref}>
+      <button
+        type="button"
+        className="dropdown-trigger"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="ellipsis">{selected?.label ?? value}</span>
+        <span className="dropdown-caret">▾</span>
+      </button>
+      {open && (
+        <div className="ctx-menu dropdown-menu">
+          {options.map((o) => (
+            <div
+              key={o.value}
+              className={`ctx-item ${o.value === value ? "selected" : ""}`}
+              onClick={() => {
+                onChange(o.value);
+                setOpen(false);
+              }}
+            >
+              <span>{o.label}</span>
+              {o.value === value && <span className="ctx-check">✓</span>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -128,18 +182,14 @@ export function SystemPanel() {
           <span>🌐 网络</span>
         </header>
         <div className="net-row">
-          <select
-            className="net-select"
+          <Dropdown
             value={netIface}
-            onChange={(e) => setNetIface(e.target.value)}
-          >
-            <option value="">全部</option>
-            {m.net.map((n) => (
-              <option key={n.name} value={n.name}>
-                {n.name}
-              </option>
-            ))}
-          </select>
+            onChange={setNetIface}
+            options={[
+              { value: "", label: "全部" },
+              ...m.net.map((n) => ({ value: n.name, label: n.name })),
+            ]}
+          />
           <span className="net-up">↑ {formatRate(rxRate)}</span>
           <span className="net-down">↓ {formatRate(txRate)}</span>
         </div>
