@@ -53,10 +53,16 @@ pub fn run() {
             commands::import_hosts,
             commands::export_hosts,
             commands::session_start,
+            commands::session_start_raw,
             commands::session_write,
             commands::session_resize,
             commands::session_close,
             commands::list_sessions,
+            commands::session_host,
+            commands::sftp_list,
+            commands::sftp_read,
+            commands::sftp_write,
+            commands::session_metrics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

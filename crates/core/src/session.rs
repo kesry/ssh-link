@@ -7,11 +7,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, OnceCell};
 use uuid::Uuid;
 
-use crate::models::{HostConfig, SessionInfo, SessionStatus};
-use crate::ssh;
+use crate::models::{FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus};
+use crate::ssh::{self, SharedHandle};
 
 /// An event produced by a session and forwarded to the frontend.
 #[derive(Debug, Clone)]
@@ -38,15 +38,17 @@ pub struct SessionManager {
 }
 
 struct ManagerInner {
-    sessions: Mutex<HashMap<String, SessionHandle>>,
+    sessions: Mutex<HashMap<String, SessionEntry>>,
     events_tx: mpsc::UnboundedSender<SessionEvent>,
 }
 
-#[derive(Clone)]
-pub struct SessionHandle {
-    pub stdin_tx: mpsc::Sender<Vec<u8>>,
-    pub resize_tx: mpsc::Sender<(u32, u32)>,
-    pub info: SessionInfo,
+struct SessionEntry {
+    info: SessionInfo,
+    host: HostConfig,
+    stdin_tx: mpsc::Sender<Vec<u8>>,
+    resize_tx: mpsc::Sender<(u32, u32)>,
+    /// Filled in once the SSH handshake completes.
+    handle: Arc<OnceCell<SharedHandle>>,
 }
 
 /// A boxed future that drives one session; spawn it on a runtime.
@@ -87,26 +89,36 @@ impl SessionManager {
             status: SessionStatus::Connecting,
             message: String::new(),
         };
-        let handle = SessionHandle {
+        let handle_cell: Arc<OnceCell<SharedHandle>> = Arc::new(OnceCell::new());
+        let entry = SessionEntry {
+            info: info.clone(),
+            host: host.clone(),
             stdin_tx,
             resize_tx,
-            info: info.clone(),
+            handle: handle_cell.clone(),
         };
-
-        self.lock().insert(id.clone(), handle);
+        self.lock().insert(id.clone(), entry);
 
         let inner = self.inner.clone();
+        let events = self.inner.events_tx.clone();
         let fut = async move {
-            ssh::run_ssh_session(
-                host,
-                cols,
-                rows,
-                stdin_rx,
-                resize_rx,
-                id.clone(),
-                inner.events_tx.clone(),
-            )
-            .await;
+            match ssh::connect_and_shell(&host, cols, rows, &id, &events).await {
+                Ok((handle, channel)) => {
+                    let _ = handle_cell.set(handle.clone());
+                    let code =
+                        ssh::drive_shell(handle, channel, stdin_rx, resize_rx, id.clone(), events.clone())
+                            .await;
+                    let _ = events.send(SessionEvent::Exit { id: id.clone(), code });
+                }
+                Err(message) => {
+                    let _ = events.send(SessionEvent::Status {
+                        id: id.clone(),
+                        status: SessionStatus::Error,
+                        message,
+                    });
+                    let _ = events.send(SessionEvent::Exit { id: id.clone(), code: None });
+                }
+            }
             inner
                 .sessions
                 .lock()
@@ -120,7 +132,7 @@ impl SessionManager {
     /// Send bytes to a session's stdin. Returns `false` when the session is gone.
     pub fn write(&self, id: &str, data: Vec<u8>) -> bool {
         match self.lock().get(id) {
-            Some(handle) => handle.stdin_tx.try_send(data).is_ok(),
+            Some(entry) => entry.stdin_tx.try_send(data).is_ok(),
             None => false,
         }
     }
@@ -128,13 +140,12 @@ impl SessionManager {
     /// Resize a session's PTY. Returns `false` when the session is gone.
     pub fn resize(&self, id: &str, cols: u32, rows: u32) -> bool {
         match self.lock().get(id) {
-            Some(handle) => handle.resize_tx.try_send((cols, rows)).is_ok(),
+            Some(entry) => entry.resize_tx.try_send((cols, rows)).is_ok(),
             None => false,
         }
     }
 
-    /// Close a session: dropping the handle's senders tells the session task
-    /// to tear down the connection.
+    /// Close a session: dropping the senders tells the session task to tear down.
     pub fn close(&self, id: &str) {
         self.lock().remove(id);
         let _ = self.events().send(SessionEvent::Status {
@@ -145,10 +156,47 @@ impl SessionManager {
     }
 
     pub fn list(&self) -> Vec<SessionInfo> {
-        self.lock().values().map(|h| h.info.clone()).collect()
+        self.lock().values().map(|e| e.info.clone()).collect()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionHandle>> {
+    pub fn host_of(&self, id: &str) -> Option<HostConfig> {
+        self.lock().get(id).map(|e| e.host.clone())
+    }
+
+    // --- SFTP / metrics (need the shared connection handle) ---
+
+    fn handle_for(&self, id: &str) -> Result<SharedHandle, String> {
+        let cell = self
+            .lock()
+            .get(id)
+            .map(|e| e.handle.clone())
+            .ok_or_else(|| "session not found".to_string())?;
+        cell.get()
+            .cloned()
+            .ok_or_else(|| "session is not connected yet".to_string())
+    }
+
+    pub async fn sftp_list(&self, id: &str, path: &str) -> Result<Vec<FileEntry>, String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_list(&handle, path).await
+    }
+
+    pub async fn sftp_read(&self, id: &str, path: &str) -> Result<Vec<u8>, String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_read(&handle, path).await
+    }
+
+    pub async fn sftp_write(&self, id: &str, path: &str, data: Vec<u8>) -> Result<(), String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_write(&handle, path, &data).await
+    }
+
+    pub async fn metrics(&self, id: &str) -> Result<Metrics, String> {
+        let handle = self.handle_for(id)?;
+        ssh::collect_metrics(&handle).await
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionEntry>> {
         self.inner
             .sessions
             .lock()

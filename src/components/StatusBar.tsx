@@ -1,33 +1,60 @@
+import { useEffect, useState } from "react";
 import type { SessionInfo } from "../types";
+import { formatClock } from "../format";
 
 export function StatusBar({
   session,
+  rxRate,
+  txRate,
   hostCount,
 }: {
   session: SessionInfo | null;
+  rxRate: number;
+  txRate: number;
   hostCount: number;
 }) {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const connected = session?.status === "connected";
+
   return (
     <footer className="status-bar">
       <div className="status-left">
-        {session ? (
+        <span className={`status-dot ${connected ? "on" : "off"}`} />
+        <span>{connected ? "已连接" : session ? session.status : "就绪"}</span>
+        {session && (
           <>
-            <span className={`status-pill ${session.status}`}>{session.status}</span>
+            <span className="status-sep">·</span>
             <span>
-              {session.user}@{session.host}:{session.port}
+              {session.user}@{session.host} · {session.host}:{session.port}
             </span>
           </>
-        ) : (
-          <span>Ready</span>
         )}
       </div>
       <div className="status-right">
-        <span>{hostCount} host{hostCount === 1 ? "" : "s"}</span>
+        <span>{hostCount} 主机</span>
         <span className="status-sep">·</span>
-        <span>UTF-8</span>
+        <span className="rx">接收 {formatRateShort(rxRate)}</span>
+        <span className="tx">发送 {formatRateShort(txRate)}</span>
         <span className="status-sep">·</span>
-        <span>xterm-256color</span>
+        <span>{formatClock(now)}</span>
       </div>
     </footer>
   );
+}
+
+function formatRateShort(bps: number): string {
+  if (!bps) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let v = bps;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(0)} ${units[i]}`;
 }

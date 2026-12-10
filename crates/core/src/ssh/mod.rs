@@ -1,30 +1,30 @@
 //! SSH client built on top of [`russh`].
 //!
-//! The session lifecycle is event-driven: an SSH connection plus PTY is
-//! established here and pushed/pulled through tokio channels, so the UI layer
-//! (Tauri commands + events) stays a thin bridge.
+//! One [`ClientHandler`] per connection; the interactive shell is driven by
+//! draining its [`russh::Channel`] read half, while SFTP and metric commands
+//! open their own short-lived channels from the shared connection handle.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, Mutex};
 
-use russh::client::{self, AuthResult, Config, DisconnectReason, Handler, Session};
+use russh::client::{self, AuthResult, Config, Handler};
 use russh::keys::{self, agent, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
-use russh::{ChannelId, Disconnect};
+use russh::{ChannelMsg, Disconnect};
+use russh_sftp::client::SftpSession;
 
-use crate::models::{AuthMethod, HostConfig, SessionStatus};
+use crate::models::{AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, SessionStatus};
 use crate::session::SessionEvent;
 
-/// A client [`Handler`]. Each terminal session owns one handler instance, so
-/// inbound channel events can be attributed to the right session id without a
-/// channel-id → session-id lookup table.
-struct ClientHandler {
-    session_id: String,
-    events_tx: mpsc::UnboundedSender<SessionEvent>,
-    /// Fired exactly once when the remote process exits or the channel closes.
-    exit_signal: Option<oneshot::Sender<Option<u32>>>,
-}
+/// Shared, lazily-populated connection handle. `Handle` is `Send` but not
+/// `Sync`, so it lives behind an async mutex.
+pub type SharedHandle = Arc<Mutex<client::Handle<ClientHandler>>>;
+
+/// A client [`Handler`]. Only the server-key check is customised; channel data
+/// is consumed through each channel's own read half.
+pub struct ClientHandler;
 
 impl Handler for ClientHandler {
     type Error = russh::Error;
@@ -33,119 +33,21 @@ impl Handler for ClientHandler {
         &mut self,
         _server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        // TODO(security): verify against a known_hosts file. For the first
-        // release we accept the key after the key-exchange signature check;
-        // a `known_hosts` store is the planned follow-up.
+        // TODO(security): known_hosts verification. Accept after the KEX
+        // signature check for the first release.
         Ok(true)
     }
-
-    async fn data(
-        &mut self,
-        _channel: ChannelId,
-        data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        let _ = self.events_tx.send(SessionEvent::Data {
-            id: self.session_id.clone(),
-            data: data.to_vec(),
-        });
-        Ok(())
-    }
-
-    async fn extended_data(
-        &mut self,
-        _channel: ChannelId,
-        _ext: u32,
-        data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        // stderr is interleaved into the terminal stream.
-        let _ = self.events_tx.send(SessionEvent::Data {
-            id: self.session_id.clone(),
-            data: data.to_vec(),
-        });
-        Ok(())
-    }
-
-    async fn channel_close(
-        &mut self,
-        _channel: ChannelId,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if let Some(tx) = self.exit_signal.take() {
-            let _ = tx.send(None);
-        }
-        Ok(())
-    }
-
-    async fn exit_status(
-        &mut self,
-        _channel: ChannelId,
-        code: u32,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if let Some(tx) = self.exit_signal.take() {
-            let _ = tx.send(Some(code));
-        }
-        Ok(())
-    }
-
-    async fn disconnected(
-        &mut self,
-        reason: DisconnectReason<Self::Error>,
-    ) -> Result<(), Self::Error> {
-        if let Some(tx) = self.exit_signal.take() {
-            let _ = tx.send(None);
-        }
-        match reason {
-            DisconnectReason::ReceivedDisconnect(_) => Ok(()),
-            DisconnectReason::Error(e) => Err(e),
-        }
-    }
 }
 
-/// Drive one SSH terminal session to completion, emitting [`SessionEvent`]s
-/// along the way. This future is spawned by the [`crate::session::SessionManager`].
-pub async fn run_ssh_session(
-    host: HostConfig,
-    cols: u32,
-    rows: u32,
-    stdin_rx: mpsc::Receiver<Vec<u8>>,
-    resize_rx: mpsc::Receiver<(u32, u32)>,
-    session_id: String,
-    events: mpsc::UnboundedSender<SessionEvent>,
-) {
-    let outcome = establish(&host, cols, rows, stdin_rx, resize_rx, &session_id, &events).await;
-    match outcome {
-        Ok(code) => {
-            let _ = events.send(SessionEvent::Exit {
-                id: session_id,
-                code,
-            });
-        }
-        Err(message) => {
-            let _ = events.send(SessionEvent::Status {
-                id: session_id.clone(),
-                status: SessionStatus::Error,
-                message: message.clone(),
-            });
-            let _ = events.send(SessionEvent::Exit {
-                id: session_id,
-                code: None,
-            });
-        }
-    }
-}
-
-async fn establish(
+/// Connect, authenticate, open a PTY shell and return the shared handle plus
+/// the shell channel. Emits `Connected` on success.
+pub async fn connect_and_shell(
     host: &HostConfig,
     cols: u32,
     rows: u32,
-    mut stdin_rx: mpsc::Receiver<Vec<u8>>,
-    mut resize_rx: mpsc::Receiver<(u32, u32)>,
     session_id: &str,
     events: &mpsc::UnboundedSender<SessionEvent>,
-) -> Result<Option<u32>, String> {
+) -> Result<(SharedHandle, russh::Channel<client::Msg>), String> {
     let mut config = Config::default();
     config.inactivity_timeout = Some(Duration::from_secs(30));
     config.keepalive_interval = if host.keepalive_interval > 0 {
@@ -154,15 +56,8 @@ async fn establish(
         None
     };
 
-    let (exit_tx, mut exit_rx) = oneshot::channel::<Option<u32>>();
-    let handler = ClientHandler {
-        session_id: session_id.to_string(),
-        events_tx: events.clone(),
-        exit_signal: Some(exit_tx),
-    };
-
     let addr = (host.host.as_str(), host.port);
-    let mut handle = client::connect(Arc::new(config), addr, handler)
+    let mut handle = client::connect(Arc::new(config), addr, ClientHandler)
         .await
         .map_err(|e| format!("connect failed: {e}"))?;
 
@@ -172,7 +67,6 @@ async fn establish(
         .channel_open_session()
         .await
         .map_err(|e| format!("failed to open channel: {e}"))?;
-
     channel
         .request_pty(true, &host.terminal, cols, rows, 0, 0, &[])
         .await
@@ -188,35 +82,7 @@ async fn establish(
         message: "connected".to_string(),
     });
 
-    let code = loop {
-        tokio::select! {
-            res = &mut exit_rx => break res.unwrap_or(None),
-            incoming = stdin_rx.recv() => match incoming {
-                Some(bytes) => {
-                    if channel.data_bytes(bytes).await.is_err() {
-                        break None;
-                    }
-                }
-                // The UI dropped its end of the pipe (tab closed).
-                None => break None,
-            },
-            dims = resize_rx.recv() => match dims {
-                Some((c, r)) => {
-                    let _ = channel.window_change(c, r, 0, 0).await;
-                }
-                // The UI dropped the resize channel (tab closed).
-                None => break None,
-            }
-        }
-    };
-
-    // Best-effort teardown.
-    let _ = channel.close().await;
-    let _ = handle
-        .disconnect(Disconnect::ByApplication, "session closed", "")
-        .await;
-
-    Ok(code)
+    Ok((Arc::new(Mutex::new(handle)), channel))
 }
 
 async fn authenticate(
@@ -281,7 +147,6 @@ async fn authenticate_agent(
     if identities.is_empty() {
         return Err("ssh-agent has no identities".to_string());
     }
-
     for identity in identities {
         let public_key = identity.public_key().into_owned();
         let result = handle
@@ -293,4 +158,367 @@ async fn authenticate_agent(
         }
     }
     Err("ssh-agent authentication failed".to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Shell driving
+// ---------------------------------------------------------------------------
+
+/// Drive one shell session to completion. Returns the remote exit code.
+pub async fn drive_shell(
+    handle: SharedHandle,
+    channel: russh::Channel<client::Msg>,
+    stdin_rx: mpsc::Receiver<Vec<u8>>,
+    resize_rx: mpsc::Receiver<(u32, u32)>,
+    session_id: String,
+    events: mpsc::UnboundedSender<SessionEvent>,
+) -> Option<u32> {
+    let (mut read_half, write_half) = channel.split();
+    let mut stdin_rx = stdin_rx;
+    let mut resize_rx = resize_rx;
+    let mut exit_code: Option<u32> = None;
+
+    loop {
+        tokio::select! {
+            msg = read_half.wait() => match msg {
+                Some(ChannelMsg::Data { data }) => {
+                    let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
+                }
+                Some(ChannelMsg::ExtendedData { data, .. }) => {
+                    let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
+                }
+                Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status),
+                Some(ChannelMsg::Eof) => {}
+                Some(ChannelMsg::Close) => break,
+                None => break,
+                _ => {}
+            },
+            incoming = stdin_rx.recv() => match incoming {
+                Some(bytes) => { let _ = write_half.data_bytes(bytes).await; }
+                None => break,
+            },
+            dims = resize_rx.recv() => match dims {
+                Some((c, r)) => { let _ = write_half.window_change(c, r, 0, 0).await; }
+                None => break,
+            },
+        }
+    }
+
+    let _ = write_half.close().await;
+    let _ = handle
+        .lock()
+        .await
+        .disconnect(Disconnect::ByApplication, "session closed", "")
+        .await;
+    exit_code
+}
+
+// ---------------------------------------------------------------------------
+// Auxiliary channels: SFTP + exec
+// ---------------------------------------------------------------------------
+
+async fn open_channel(handle: &SharedHandle) -> Result<russh::Channel<client::Msg>, String> {
+    let channel = handle
+        .lock()
+        .await
+        .channel_open_session()
+        .await
+        .map_err(|e| format!("failed to open channel: {e}"))?;
+    Ok(channel)
+}
+
+async fn exec_capture(handle: &SharedHandle, command: &str) -> Result<String, String> {
+    let mut channel = open_channel(handle).await?;
+    channel
+        .exec(true, command.as_bytes().to_vec())
+        .await
+        .map_err(|e| format!("exec failed: {e}"))?;
+    let mut out = Vec::new();
+    loop {
+        match channel.wait().await {
+            Some(ChannelMsg::Data { data }) => out.extend_from_slice(&data),
+            Some(ChannelMsg::ExtendedData { data, .. }) => out.extend_from_slice(&data),
+            Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => break,
+            _ => {}
+        }
+    }
+    let _ = channel.close().await;
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+async fn open_sftp(handle: &SharedHandle) -> Result<SftpSession, String> {
+    let channel = open_channel(handle).await?;
+    channel
+        .request_subsystem(true, "sftp")
+        .await
+        .map_err(|e| format!("failed to start sftp subsystem: {e}"))?;
+    SftpSession::new(channel.into_stream())
+        .await
+        .map_err(|e| format!("sftp handshake failed: {e}"))
+}
+
+/// List a remote directory over SFTP.
+pub async fn sftp_list(handle: &SharedHandle, path: &str) -> Result<Vec<FileEntry>, String> {
+    let sftp = open_sftp(handle).await?;
+    let mut entries = Vec::new();
+    for entry in sftp
+        .read_dir(path)
+        .await
+        .map_err(|e| format!("read_dir({path}) failed: {e}"))?
+    {
+        let meta = entry.metadata();
+        entries.push(FileEntry {
+            name: entry.file_name().to_string(),
+            path: entry.path().to_string(),
+            is_dir: meta.is_dir(),
+            size: meta.size.unwrap_or(0),
+            modified: meta.mtime.unwrap_or(0) as u64,
+            permissions: format_mode(meta.permissions.unwrap_or(0)),
+        });
+    }
+    let _ = sftp.close().await;
+    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.cmp(&b.name)));
+    Ok(entries)
+}
+
+/// Download a remote file over SFTP.
+pub async fn sftp_read(handle: &SharedHandle, path: &str) -> Result<Vec<u8>, String> {
+    let sftp = open_sftp(handle).await?;
+    let data = sftp
+        .read(path)
+        .await
+        .map_err(|e| format!("read({path}) failed: {e}"))?;
+    let _ = sftp.close().await;
+    Ok(data)
+}
+
+/// Upload a file to the remote host over SFTP.
+pub async fn sftp_write(handle: &SharedHandle, path: &str, data: &[u8]) -> Result<(), String> {
+    let sftp = open_sftp(handle).await?;
+    sftp.write(path, data)
+        .await
+        .map_err(|e| format!("write({path}) failed: {e}"))?;
+    let _ = sftp.close().await;
+    Ok(())
+}
+
+fn format_mode(mode: u32) -> String {
+    let mut s = String::with_capacity(10);
+    s.push(match mode & 0o170000 {
+        0o040000 => 'd',
+        0o120000 => 'l',
+        0o010000 => 'p',
+        0o060000 => 'b',
+        0o020000 => 'c',
+        0o140000 => 's',
+        _ => '-',
+    });
+    for (bit, ch) in [
+        (0o400, 'r'),
+        (0o200, 'w'),
+        (0o100, 'x'),
+        (0o040, 'r'),
+        (0o020, 'w'),
+        (0o010, 'x'),
+        (0o004, 'r'),
+        (0o002, 'w'),
+        (0o001, 'x'),
+    ] {
+        s.push(if mode & bit != 0 { ch } else { '-' });
+    }
+    s
+}
+
+// ---------------------------------------------------------------------------
+// System metrics
+// ---------------------------------------------------------------------------
+
+const METRICS_SCRIPT: &str = r#"echo '@@CPU1@@'; grep '^cpu ' /proc/stat; echo '@@NET1@@'; cat /proc/net/dev; sleep 0.3; echo '@@CPU2@@'; grep '^cpu ' /proc/stat; echo '@@NET2@@'; cat /proc/net/dev; echo '@@MEM@@'; cat /proc/meminfo; echo '@@DF@@'; df -B1 -P 2>/dev/null; echo '@@UPTIME@@'; cat /proc/uptime; echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null; echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null"#;
+
+/// Collect a system metrics snapshot from the remote host.
+pub async fn collect_metrics(handle: &SharedHandle) -> Result<Metrics, String> {
+    let out = exec_capture(handle, METRICS_SCRIPT).await?;
+    let sections = parse_sections(&out);
+    Ok(parse_metrics(&sections))
+}
+
+fn parse_sections(output: &str) -> HashMap<String, String> {
+    let mut sections = HashMap::new();
+    let mut current: Option<String> = None;
+    let mut buf = String::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed
+            .strip_prefix("@@")
+            .and_then(|s| s.strip_suffix("@@"))
+        {
+            if let Some(name) = current.take() {
+                sections.insert(name, std::mem::take(&mut buf));
+            }
+            current = Some(name.to_string());
+        } else if current.is_some() {
+            buf.push_str(line);
+            buf.push('\n');
+        }
+    }
+    if let Some(name) = current {
+        sections.insert(name, buf);
+    }
+    sections
+}
+
+fn parse_cpu(line: &str) -> Option<[u64; 8]> {
+    let parts: Vec<u64> = line
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let mut arr = [0u64; 8];
+    for (i, v) in parts.iter().take(8).enumerate() {
+        arr[i] = *v;
+    }
+    Some(arr)
+}
+
+fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
+    let mut m = Metrics::default();
+
+    if let Some(host) = secs.get("HOST") {
+        let lines: Vec<&str> = host.lines().filter(|l| !l.trim().is_empty()).collect();
+        m.hostname = lines.first().map(|s| s.trim().to_string()).unwrap_or_default();
+        m.arch = lines.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
+        m.kernel = lines.get(2).map(|s| s.trim().to_string()).unwrap_or_default();
+        m.cpu_count = lines.get(3).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    }
+    if let Some(os) = secs.get("OS") {
+        for line in os.lines() {
+            if let Some(v) = line.strip_prefix("PRETTY_NAME=") {
+                m.os = v.trim().trim_matches('"').to_string();
+            }
+        }
+    }
+    if let Some(u) = secs.get("UPTIME") {
+        m.uptime = u
+            .split_whitespace()
+            .next()
+            .and_then(|x| x.parse::<f64>().ok())
+            .map(|x| x as u64)
+            .unwrap_or(0);
+    }
+
+    // CPU delta
+    let cpu1 = secs.get("CPU1").and_then(|s| parse_cpu(s));
+    let cpu2 = secs.get("CPU2").and_then(|s| parse_cpu(s));
+    if let (Some(a), Some(b)) = (cpu1, cpu2) {
+        let delta = |i: usize| b[i].saturating_sub(a[i]) as f64;
+        let user = delta(0);
+        let sys = delta(2);
+        let iowait = delta(4);
+        let idle = delta(3) + iowait;
+        let total = (0..8).map(delta).sum::<f64>();
+        if total > 0.0 {
+            m.cpu_percent = ((total - idle) / total * 100.0) as f32;
+            m.user_percent = (user / total * 100.0) as f32;
+            m.sys_percent = (sys / total * 100.0) as f32;
+            m.iowait_percent = (iowait / total * 100.0) as f32;
+        }
+    }
+
+    // Memory
+    if let Some(mem) = secs.get("MEM") {
+        let mut total = 0u64;
+        let mut available = 0u64;
+        let mut swap_total = 0u64;
+        let mut swap_free = 0u64;
+        for line in mem.lines() {
+            let mut it = line.split_whitespace();
+            let key = it.next().unwrap_or("");
+            let val: u64 = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            match key {
+                "MemTotal:" => total = val * 1024,
+                "MemAvailable:" => available = val * 1024,
+                "SwapTotal:" => swap_total = val * 1024,
+                "SwapFree:" => swap_free = val * 1024,
+                _ => {}
+            }
+        }
+        m.mem_total = total;
+        m.mem_used = total.saturating_sub(available);
+        m.mem_percent = if total > 0 {
+            (m.mem_used as f64 / total as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+        m.swap_total = swap_total;
+        m.swap_used = swap_total.saturating_sub(swap_free);
+        m.swap_percent = if swap_total > 0 {
+            (m.swap_used as f64 / swap_total as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+    }
+
+    // Network delta
+    let net1 = secs.get("NET1").and_then(|s| parse_net(s));
+    let net2 = secs.get("NET2").and_then(|s| parse_net(s));
+    if let (Some(a), Some(b)) = (net1, net2) {
+        let rx = b.0.saturating_sub(a.0);
+        let tx = b.1.saturating_sub(a.1);
+        m.rx_rate = rx as f64 / 0.3;
+        m.tx_rate = tx as f64 / 0.3;
+    }
+
+    // Disks
+    if let Some(df) = secs.get("DF") {
+        for line in df.lines().skip(1) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 6 {
+                continue;
+            }
+            let total: u64 = fields[1].parse().unwrap_or(0);
+            let used: u64 = fields[2].parse().unwrap_or(0);
+            let mount = fields[5].to_string();
+            let percent = fields[4].trim_end_matches('%').parse::<f32>().unwrap_or(0.0);
+            if total == 0 {
+                continue;
+            }
+            m.disks.push(DiskInfo {
+                mount,
+                used,
+                total,
+                percent,
+            });
+        }
+        m.disks.truncate(8);
+    }
+
+    m
+}
+
+fn parse_net(text: &str) -> Option<(u64, u64)> {
+    let mut best: Option<(u64, u64)> = None;
+    for line in text.lines() {
+        let Some((iface, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let iface = iface.trim();
+        if iface == "lo" || iface.is_empty() {
+            continue;
+        }
+        let nums: Vec<u64> = rest
+            .split_whitespace()
+            .filter_map(|x| x.parse().ok())
+            .collect();
+        if nums.len() < 16 {
+            continue;
+        }
+        let (rx, tx) = (nums[0], nums[8]);
+        if best.map(|(brx, btx)| rx + tx > brx + btx).unwrap_or(true) {
+            best = Some((rx, tx));
+        }
+    }
+    best
 }

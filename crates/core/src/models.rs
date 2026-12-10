@@ -116,6 +116,69 @@ pub struct SessionInfo {
     pub message: String,
 }
 
+/// One entry in a remote directory listing.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    /// Modification time, Unix epoch seconds (0 when unknown).
+    pub modified: u64,
+    /// `ls -l` style permissions, e.g. `drwxr-xr-x`.
+    pub permissions: String,
+}
+
+/// One mounted filesystem's usage.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskInfo {
+    pub mount: String,
+    pub used: u64,
+    pub total: u64,
+    pub percent: f32,
+}
+
+/// A snapshot of remote system metrics.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Metrics {
+    pub hostname: String,
+    pub os: String,
+    pub arch: String,
+    pub kernel: String,
+    /// Uptime in seconds.
+    pub uptime: u64,
+    pub cpu_count: u32,
+    pub cpu_percent: f32,
+    pub user_percent: f32,
+    pub sys_percent: f32,
+    pub iowait_percent: f32,
+    pub mem_total: u64,
+    pub mem_used: u64,
+    pub mem_percent: f32,
+    pub swap_total: u64,
+    pub swap_used: u64,
+    pub swap_percent: f32,
+    pub net_iface: String,
+    /// Receive rate in bytes/second.
+    pub rx_rate: f64,
+    /// Transmit rate in bytes/second.
+    pub tx_rate: f64,
+    pub disks: Vec<DiskInfo>,
+}
+
+impl Metrics {
+    pub fn disk_percent(&self) -> f32 {
+        self.disks
+            .iter()
+            .find(|d| d.mount == "/")
+            .map(|d| d.percent)
+            .unwrap_or(0.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

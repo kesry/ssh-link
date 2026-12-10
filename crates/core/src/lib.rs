@@ -5,6 +5,8 @@ pub mod session;
 pub mod ssh;
 pub mod store;
 
-pub use models::{AuthMethod, HostConfig, SessionInfo, SessionStatus};
+pub use models::{
+    AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus,
+};
 pub use session::{SessionEvent, SessionManager, SessionTask};
 pub use store::{Store, StoreError};

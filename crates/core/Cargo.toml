@@ -16,4 +16,5 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 log = { workspace = true }
 russh = { workspace = true }
+russh-sftp = { workspace = true }
 uuid = { workspace = true }

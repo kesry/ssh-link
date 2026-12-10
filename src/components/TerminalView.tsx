@@ -29,6 +29,23 @@ const theme = {
   brightWhite: "#f0f6fc",
 };
 
+const registry = new Map<string, Terminal>();
+
+export function clearTerminal(id: string) {
+  registry.get(id)?.clear();
+}
+
+export function copySelection(id: string) {
+  const t = registry.get(id);
+  if (!t) return;
+  const sel = t.getSelection();
+  if (sel) void navigator.clipboard.writeText(sel);
+}
+
+export function focusTerminal(id: string) {
+  registry.get(id)?.focus();
+}
+
 export function TerminalView({ session }: { session: SessionInfo }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionId = session.id;
@@ -52,12 +69,12 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     try {
       fit.fit();
     } catch {
-      /* container may not be laid out yet */
+      /* not laid out yet */
     }
     term.focus();
+    registry.set(sessionId, term);
 
     let disposed = false;
-
     const dataSub = term.onData((data) => {
       api.sessionWrite(sessionId, new TextEncoder().encode(data));
     });
@@ -77,27 +94,19 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     const unlisteners: Array<() => void> = [];
     onSessionData((id, b64) => {
       if (disposed || id !== sessionId) return;
-      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-      term.write(bytes);
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisteners.push(fn);
-    });
+      term.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     onSessionStatus((id, status, message) => {
       if (disposed || id !== sessionId) return;
-      if (status === "error") {
-        term.write(`\r\n\x1b[31m[ssh-link] ${message}\x1b[0m\r\n`);
-      }
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisteners.push(fn);
-    });
+      if (status === "error") term.write(`\r\n\x1b[31m[ssh-link] ${message}\x1b[0m\r\n`);
+    }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
 
     return () => {
       disposed = true;
       dataSub.dispose();
       ro.disconnect();
       unlisteners.forEach((fn) => fn());
+      registry.delete(sessionId);
       term.dispose();
     };
   }, [sessionId]);
@@ -108,12 +117,12 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       {session.status === "connecting" && (
         <div className="terminal-overlay">
           <div className="spinner" />
-          <span>Connecting to {session.user}@{session.host}…</span>
+          <span>连接 {session.user}@{session.host}…</span>
         </div>
       )}
       {session.status === "error" && (
         <div className="terminal-overlay error">
-          <span>⚠ {session.message || "Connection failed"}</span>
+          <span>⚠ {session.message || "连接失败"}</span>
         </div>
       )}
     </div>

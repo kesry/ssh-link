@@ -1,0 +1,23 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export function TopBar() {
+  const win = getCurrentWindow();
+  return (
+    <header className="topbar" data-tauri-drag-region>
+      <div className="topbar-left" data-tauri-drag-region>
+        <span className="logo-mark">⚡</span>
+        <span className="logo-text">SSH LINK</span>
+        <span className="logo-sub">VPS 远程终端 · C 内核</span>
+      </div>
+      <div className="topbar-right">
+        <button className="win-btn" title="主题">🌙</button>
+        <button className="win-btn" title="通知">🔔</button>
+        <button className="win-btn" title="设置">⚙</button>
+        <span className="win-sep" />
+        <button className="win-btn" title="最小化" onClick={() => void win.minimize()}>—</button>
+        <button className="win-btn" title="最大化" onClick={() => void win.toggleMaximize()}>▢</button>
+        <button className="win-btn danger" title="关闭" onClick={() => void win.close()}>×</button>
+      </div>
+    </header>
+  );
+}

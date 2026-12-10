@@ -31,7 +31,7 @@ export function HostDialog({
     <div className="dialog-backdrop" onMouseDown={onClose}>
       <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-header">
-          <h2>{form.id ? "Edit connection" : "New connection"}</h2>
+          <h2>{form.id ? "编辑连接" : "新建连接"}</h2>
           <button className="icon-btn" onClick={onClose}>
             ×
           </button>
@@ -39,18 +39,18 @@ export function HostDialog({
 
         <div className="dialog-body">
           <label className="field">
-            <span>Name</span>
+            <span>名称</span>
             <input
               value={form.name}
               onChange={(e) => set("name", e.target.value)}
-              placeholder="Production server"
+              placeholder="生产服务器"
               autoFocus
             />
           </label>
 
           <div className="field-row">
             <label className="field">
-              <span>Host</span>
+              <span>主机地址</span>
               <input
                 value={form.host}
                 onChange={(e) => set("host", e.target.value)}
@@ -58,7 +58,7 @@ export function HostDialog({
               />
             </label>
             <label className="field narrow">
-              <span>Port</span>
+              <span>端口</span>
               <input
                 type="number"
                 value={form.port}
@@ -69,7 +69,7 @@ export function HostDialog({
 
           <div className="field-row">
             <label className="field">
-              <span>Username</span>
+              <span>用户名</span>
               <input
                 value={form.username}
                 onChange={(e) => set("username", e.target.value)}
@@ -77,23 +77,23 @@ export function HostDialog({
               />
             </label>
             <label className="field">
-              <span>Group</span>
+              <span>分组</span>
               <input
                 value={form.group}
                 onChange={(e) => set("group", e.target.value)}
-                placeholder="(none)"
+                placeholder="（无）"
               />
             </label>
           </div>
 
           <div className="field">
-            <span>Authentication</span>
+            <span>认证方式</span>
             <div className="segmented">
               {(
                 [
-                  ["agent", "Agent"],
-                  ["password", "Password"],
-                  ["privateKey", "Private key"],
+                  ["agent", "SSH 代理"],
+                  ["password", "密码"],
+                  ["privateKey", "私钥"],
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -118,7 +118,7 @@ export function HostDialog({
 
           {form.auth.type === "password" && (
             <label className="field">
-              <span>Password</span>
+              <span>密码</span>
               <input
                 type="password"
                 value={form.auth.password}
@@ -131,7 +131,7 @@ export function HostDialog({
           {form.auth.type === "privateKey" && (
             <>
               <label className="field">
-                <span>Private key path</span>
+                <span>私钥路径</span>
                 <input
                   value={form.auth.keyPath}
                   onChange={(e) =>
@@ -145,7 +145,7 @@ export function HostDialog({
                 />
               </label>
               <label className="field">
-                <span>Passphrase (optional)</span>
+                <span>私钥口令（可选）</span>
                 <input
                   type="password"
                   value={
@@ -160,7 +160,7 @@ export function HostDialog({
                       passphrase: e.target.value || null,
                     })
                   }
-                  placeholder="(none)"
+                  placeholder="（无）"
                 />
               </label>
             </>
@@ -168,14 +168,14 @@ export function HostDialog({
 
           <div className="field-row">
             <label className="field">
-              <span>Terminal type</span>
+              <span>终端类型</span>
               <input
                 value={form.terminal}
                 onChange={(e) => set("terminal", e.target.value)}
               />
             </label>
             <label className="field narrow">
-              <span>Keep-alive (s)</span>
+              <span>保活间隔（秒）</span>
               <input
                 type="number"
                 value={form.keepaliveInterval}
@@ -185,22 +185,22 @@ export function HostDialog({
           </div>
 
           <label className="field">
-            <span>Notes</span>
+            <span>备注</span>
             <textarea
               rows={2}
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
-              placeholder="Optional notes…"
+              placeholder="可选备注…"
             />
           </label>
         </div>
 
         <footer className="dialog-footer">
           <button className="btn ghost" onClick={onClose}>
-            Cancel
+            取消
           </button>
           <button className="btn primary" onClick={submit}>
-            Save
+            保存
           </button>
         </footer>
       </div>

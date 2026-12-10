@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { HostConfig, SessionInfo, SessionStatus } from "./types";
+import type { FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus } from "./types";
 
 export const api = {
   listHosts: () => invoke<HostConfig[]>("list_hosts"),
@@ -8,14 +8,24 @@ export const api = {
   deleteHost: (id: string) => invoke<boolean>("delete_host", { id }),
   importHosts: (json: string) => invoke<number>("import_hosts", { json }),
   exportHosts: () => invoke<string>("export_hosts"),
+
   sessionStart: (hostId: string, cols: number, rows: number) =>
     invoke<SessionInfo>("session_start", { hostId, cols, rows }),
+  sessionStartRaw: (host: HostConfig, cols: number, rows: number) =>
+    invoke<SessionInfo>("session_start_raw", { host, cols, rows }),
   sessionWrite: (id: string, data: Uint8Array) =>
     invoke<boolean>("session_write", { id, data: Array.from(data) }),
   sessionResize: (id: string, cols: number, rows: number) =>
     invoke<boolean>("session_resize", { id, cols, rows }),
   sessionClose: (id: string) => invoke<void>("session_close", { id }),
   listSessions: () => invoke<SessionInfo[]>("list_sessions"),
+  sessionHost: (id: string) => invoke<HostConfig | null>("session_host", { id }),
+
+  sftpList: (id: string, path: string) => invoke<FileEntry[]>("sftp_list", { id, path }),
+  sftpRead: (id: string, path: string) => invoke<string>("sftp_read", { id, path }),
+  sftpWrite: (id: string, path: string, data: string) =>
+    invoke<void>("sftp_write", { id, path, data }),
+  sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {
