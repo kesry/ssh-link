@@ -67,12 +67,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            platform: linux
-            bundles: "deb appimage"
           - os: windows-latest
-            platform: windows
+            platform: windows-x86_64
             bundles: "nsis"
+          - os: ubuntu-latest
+            platform: linux-x86_64
+            bundles: "deb appimage"
           - os: macos-13
             platform: macos-x86_64
             bundles: "dmg"
