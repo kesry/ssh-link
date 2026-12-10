@@ -79,12 +79,6 @@ jobs:
           - os: ubuntu-latest
             platform: linux-x86_64
             bundles: "deb appimage"
-          - os: macos-13
-            platform: macos-x86_64
-            bundles: "dmg"
-          - os: macos-14
-            platform: macos-arm64
-            bundles: "dmg"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
