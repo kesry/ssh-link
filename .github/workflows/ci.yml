@@ -51,14 +51,14 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build frontend (typecheck + dist)
+        run: pnpm build
+
       - name: Test core crate
         run: cargo test -p ssh-link-core
 
       - name: Check workspace
         run: cargo check --workspace
-
-      - name: Build frontend (typecheck)
-        run: pnpm build
 
   build:
     name: Build (${{ matrix.platform }})
@@ -69,12 +69,16 @@ jobs:
         include:
           - os: ubuntu-latest
             platform: linux
+            bundles: "deb appimage"
           - os: windows-latest
             platform: windows
+            bundles: "nsis"
           - os: macos-13
             platform: macos-x86_64
+            bundles: "dmg"
           - os: macos-14
             platform: macos-arm64
+            bundles: "dmg"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +118,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Tauri app
-        run: pnpm tauri build
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
