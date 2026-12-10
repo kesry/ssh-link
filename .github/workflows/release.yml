@@ -123,6 +123,7 @@ jobs:
           mkdir -p out
           find target/release/bundle -type f \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' \) \
+            ! -name 'linuxdeploy*' \
             -exec cp {} out/ \;
           ls -lh out/
 
