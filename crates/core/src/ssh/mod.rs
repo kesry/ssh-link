@@ -81,15 +81,10 @@ pub async fn connect_and_shell(
         .await
         .map_err(|e| format!("failed to request shell: {e}"))?;
 
-    // Ask the shell to report its cwd after each prompt via OSC 7, so the file
-    // browser can follow `cd` in the terminal. Escaped for double-quoted sh.
-    let _ = channel
-        .data_bytes(
-            "PS1=\"$PS1\"; PROMPT_COMMAND='printf \"\\033]7;file://$(pwd)\\033\\\\\"'\n"
-                .as_bytes()
-                .to_vec(),
-        )
-        .await;
+    // NOTE: we deliberately do NOT inject a PROMPT_COMMAND / OSC-7 sequence
+    // here. That approach echoed the command into the terminal, polluted the
+    // prompt, and produced garbled paths on shells whose prompt escapes differ.
+    // Directory sync is instead driven by the metrics collector's `pwd` probe.
 
     let _ = events.send(SessionEvent::Status {
         id: session_id.to_string(),
@@ -193,23 +188,11 @@ pub async fn drive_shell(
     let mut resize_rx = resize_rx;
     let mut exit_code: Option<u32> = None;
 
-    // Buffer of terminal output used to detect the injected OSC-7 cwd sequence.
-    let mut carry = Vec::new();
-
     loop {
         tokio::select! {
             msg = read_half.wait() => match msg {
                 Some(ChannelMsg::Data { data }) => {
                     let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
-                    // scan for OSC 7 ; file://... BEL
-                    let mut buf = Vec::with_capacity(carry.len() + data.len());
-                    buf.extend_from_slice(&carry);
-                    buf.extend_from_slice(&data);
-                    if let Some(cwd) = extract_osc7_cwd(&buf) {
-                        let _ = events.send(SessionEvent::Cwd { id: session_id.clone(), cwd });
-                    }
-                    let keep = buf.len().min(64);
-                    carry = buf[buf.len() - keep..].to_vec();
                 }
                 Some(ChannelMsg::ExtendedData { data, .. }) => {
                     let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
@@ -811,39 +794,4 @@ pub async fn test_connection(host: &HostConfig) -> Result<String, String> {
     } else {
         Ok(format!("TCP 连接成功（非 SSH 服务: {banner}）"))
     }
-}
-
-/// Extract the last `OSC 7 ; file://<path> BEL` sequence from terminal output.
-fn extract_osc7_cwd(buf: &[u8]) -> Option<String> {
-    let osc7 = b"\x1b]7;file://";
-    let bel = 0x07u8;
-    let mut last: Option<String> = None;
-    let mut idx = 0;
-    while let Some(pos) = find_subslice(&buf[idx..], osc7) {
-        let start = idx + pos + osc7.len();
-        if let Some(end_rel) = find_subslice(&buf[start..], &[bel]) {
-            let end = start + end_rel;
-            let raw = String::from_utf8_lossy(&buf[start..end]).into_owned();
-            let path = raw
-                .trim_end_matches('\\')
-                .replace("\\073", ";")
-                .replace("\\074", "<")
-                .replace("\\075", "=")
-                .replace("\\076", ">");
-            if !path.is_empty() {
-                last = Some(path);
-            }
-            idx = end + 1;
-        } else {
-            break;
-        }
-    }
-    last
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
 }

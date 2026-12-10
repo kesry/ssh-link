@@ -361,12 +361,16 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   refreshMetrics: async () => {
-    const { activeId } = get();
+    const { activeId, currentPath } = get();
     if (!activeId) return;
     try {
       const t0 = performance.now();
       const m = await api.sessionMetrics(activeId);
       set({ metrics: m, latencyMs: Math.round(performance.now() - t0) });
+      // Directory sync: follow `cd` in the terminal via the metrics `pwd` probe.
+      if (m.cwd && m.cwd !== currentPath) {
+        await get().navigate(m.cwd);
+      }
     } catch {
       /* not ready */
     }

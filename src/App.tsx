@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { onSessionExit, onSessionStatus, onSessionCwd } from "./api";
+import { onSessionExit, onSessionStatus } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { HostsPanel } from "./components/HostsPanel";
@@ -67,11 +67,6 @@ export default function App() {
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     onSessionExit((id) => {
       if (!disposed) removeSession(id);
-    }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
-    // Follow `cd` in the terminal: keep the file browser in sync.
-    onSessionCwd((id, cwd) => {
-      if (disposed || id !== useStore.getState().activeId) return;
-      useStore.getState().navigate(cwd);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     return () => {
       disposed = true;
