@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { emptyHost, type AuthMethod, type HostConfig } from "../types";
 
+type FieldKey =
+  | "name"
+  | "group"
+  | "host"
+  | "port"
+  | "username"
+  | "password"
+  | "keyPath"
+  | "serialPort"
+  | "baudRate";
+
 export function HostDialog({
   host,
   onSave,
@@ -11,10 +22,14 @@ export function HostDialog({
   onClose: () => void;
 }) {
   const [form, setForm] = useState<HostConfig>(emptyHost());
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
     if (host && host.id) setForm({ ...host });
     else setForm(emptyHost());
+    setTouched({});
+    setSubmitted(false);
   }, [host]);
 
   const set = <K extends keyof HostConfig>(key: K, value: HostConfig[K]) =>
@@ -22,9 +37,30 @@ export function HostDialog({
 
   const setAuth = (auth: AuthMethod) => setForm((f) => ({ ...f, auth }));
 
+  const isSerial = form.kind === "serial";
+
+  // Required fields: name always; host/user for ssh; serialPort for serial.
+  // Password may be empty (prompted at connect time); group is optional.
+  const errors: Partial<Record<FieldKey, boolean>> = {
+    name: !form.name.trim(),
+    host: !isSerial && !form.host.trim(),
+    username: !isSerial && !form.username.trim(),
+    serialPort: isSerial && !form.serialPort.trim(),
+  };
+  const hasErrors = Object.values(errors).some(Boolean);
+
+  const markTouched = (key: FieldKey) => setTouched((t) => ({ ...t, [key]: true }));
+  const showError = (key: FieldKey) => (submitted || touched[key]) && errors[key];
+
   const submit = () => {
-    if (!form.name.trim() || !form.host.trim() || !form.username.trim()) return;
-    onSave({ ...form, id: form.id || crypto.randomUUID() });
+    setSubmitted(true);
+    if (hasErrors) return;
+    const id = form.id || crypto.randomUUID();
+    // Serial profiles never carry ssh credentials.
+    const clean: HostConfig = isSerial
+      ? { ...form, id, auth: { type: "agent" }, host: "", port: 22, username: "" }
+      : { ...form, id };
+    onSave(clean);
   };
 
   return (
@@ -38,151 +74,217 @@ export function HostDialog({
         </header>
 
         <div className="dialog-body">
-          <label className="field">
-            <span>名称</span>
-            <input
-              value={form.name}
-              onChange={(e) => set("name", e.target.value)}
-              placeholder="生产服务器"
-              autoFocus
-            />
-          </label>
-
-          <div className="field-row">
-            <label className="field">
-              <span>主机地址</span>
-              <input
-                value={form.host}
-                onChange={(e) => set("host", e.target.value)}
-                placeholder="example.com"
-              />
-            </label>
-            <label className="field narrow">
-              <span>端口</span>
-              <input
-                type="number"
-                value={form.port}
-                onChange={(e) => set("port", Number(e.target.value) || 22)}
-              />
-            </label>
-          </div>
-
-          <div className="field-row">
-            <label className="field">
-              <span>用户名</span>
-              <input
-                value={form.username}
-                onChange={(e) => set("username", e.target.value)}
-                placeholder="root"
-              />
-            </label>
-            <label className="field">
-              <span>分组</span>
-              <input
-                value={form.group}
-                onChange={(e) => set("group", e.target.value)}
-                placeholder="（无）"
-              />
-            </label>
-          </div>
-
           <div className="field">
-            <span>认证方式</span>
+            <span>连接类型</span>
             <div className="segmented">
-              {(
-                [
-                  ["agent", "SSH 代理"],
-                  ["password", "密码"],
-                  ["privateKey", "私钥"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={form.auth.type === value ? "active" : ""}
-                  onClick={() =>
-                    setAuth(
-                      value === "password"
-                        ? { type: "password", password: "" }
-                        : value === "privateKey"
-                          ? { type: "privateKey", keyPath: "", passphrase: null }
-                          : { type: "agent" },
-                    )
-                  }
-                >
-                  {label}
-                </button>
-              ))}
+              <button
+                className={!isSerial ? "active" : ""}
+                onClick={() => set("kind", "ssh")}
+              >
+                SSH
+              </button>
+              <button
+                className={isSerial ? "active" : ""}
+                onClick={() => set("kind", "serial")}
+              >
+                串口
+              </button>
             </div>
           </div>
 
-          {form.auth.type === "password" && (
-            <label className="field">
-              <span>密码</span>
-              <input
-                type="password"
-                value={form.auth.password}
-                onChange={(e) => setAuth({ type: "password", password: e.target.value })}
-                placeholder="••••••••"
-              />
-            </label>
-          )}
+          <label className={`field ${showError("name") ? "invalid" : ""}`}>
+            <span>
+              名称 <em>*</em>
+            </span>
+            <input
+              value={form.name}
+              onChange={(e) => set("name", e.target.value)}
+              onBlur={() => markTouched("name")}
+              placeholder="我的服务器"
+              autoFocus
+            />
+            {showError("name") && <small className="field-error">请填写名称</small>}
+          </label>
 
-          {form.auth.type === "privateKey" && (
+          <label className="field">
+            <span>分组（可选）</span>
+            <input
+              value={form.group}
+              onChange={(e) => set("group", e.target.value)}
+              placeholder="留空则不分组"
+            />
+          </label>
+
+          {!isSerial ? (
             <>
-              <label className="field">
-                <span>私钥路径</span>
+              <div className="field-row">
+                <label className={`field ${showError("host") ? "invalid" : ""}`}>
+                  <span>
+                    主机地址 <em>*</em>
+                  </span>
+                  <input
+                    value={form.host}
+                    onChange={(e) => set("host", e.target.value)}
+                    onBlur={() => markTouched("host")}
+                    placeholder="192.168.1.10"
+                  />
+                  {showError("host") && <small className="field-error">请填写主机地址</small>}
+                </label>
+                <label className="field narrow">
+                  <span>端口</span>
+                  <input
+                    type="number"
+                    value={form.port}
+                    onChange={(e) => set("port", Number(e.target.value) || 22)}
+                  />
+                </label>
+              </div>
+
+              <label className={`field ${showError("username") ? "invalid" : ""}`}>
+                <span>
+                  用户名 <em>*</em>
+                </span>
                 <input
-                  value={form.auth.keyPath}
-                  onChange={(e) =>
-                    setAuth({
-                      type: "privateKey",
-                      keyPath: e.target.value,
-                      passphrase: form.auth.type === "privateKey" ? form.auth.passphrase : null,
-                    })
-                  }
-                  placeholder="~/.ssh/id_ed25519"
+                  value={form.username}
+                  onChange={(e) => set("username", e.target.value)}
+                  onBlur={() => markTouched("username")}
+                  placeholder="root"
                 />
+                {showError("username") && <small className="field-error">请填写用户名</small>}
               </label>
-              <label className="field">
-                <span>私钥口令（可选）</span>
+
+              <div className="field">
+                <span>认证方式</span>
+                <div className="segmented">
+                  {(
+                    [
+                      ["agent", "SSH 代理"],
+                      ["password", "密码"],
+                      ["privateKey", "私钥"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      className={form.auth.type === value ? "active" : ""}
+                      onClick={() =>
+                        setAuth(
+                          value === "password"
+                            ? { type: "password", password: "" }
+                            : value === "privateKey"
+                              ? { type: "privateKey", keyPath: "", passphrase: null }
+                              : { type: "agent" },
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {form.auth.type === "password" && (
+                <label className="field">
+                  <span>密码（可留空，连接时再输入）</span>
+                  <input
+                    type="password"
+                    value={form.auth.password}
+                    onChange={(e) => setAuth({ type: "password", password: e.target.value })}
+                    placeholder="留空则连接时提示输入"
+                  />
+                </label>
+              )}
+
+              {form.auth.type === "privateKey" && (
+                <>
+                  <label className="field">
+                    <span>私钥路径</span>
+                    <input
+                      value={form.auth.keyPath}
+                      onChange={(e) =>
+                        setAuth({
+                          type: "privateKey",
+                          keyPath: e.target.value,
+                          passphrase: form.auth.type === "privateKey" ? form.auth.passphrase : null,
+                        })
+                      }
+                      placeholder="~/.ssh/id_ed25519"
+                    />
+                  </label>
+                  <label className="field">
+                    <span>私钥口令（可选）</span>
+                    <input
+                      type="password"
+                      value={
+                        form.auth.type === "privateKey" && form.auth.passphrase
+                          ? form.auth.passphrase
+                          : ""
+                      }
+                      onChange={(e) =>
+                        setAuth({
+                          type: "privateKey",
+                          keyPath: form.auth.type === "privateKey" ? form.auth.keyPath : "",
+                          passphrase: e.target.value || null,
+                        })
+                      }
+                      placeholder="（无）"
+                    />
+                  </label>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <label className={`field ${showError("serialPort") ? "invalid" : ""}`}>
+                <span>
+                  串口设备 <em>*</em>
+                </span>
                 <input
-                  type="password"
-                  value={
-                    form.auth.type === "privateKey" && form.auth.passphrase
-                      ? form.auth.passphrase
-                      : ""
-                  }
-                  onChange={(e) =>
-                    setAuth({
-                      type: "privateKey",
-                      keyPath: form.auth.type === "privateKey" ? form.auth.keyPath : "",
-                      passphrase: e.target.value || null,
-                    })
-                  }
-                  placeholder="（无）"
+                  value={form.serialPort}
+                  onChange={(e) => set("serialPort", e.target.value)}
+                  onBlur={() => markTouched("serialPort")}
+                  placeholder="COM3 / /dev/ttyUSB0"
                 />
+                {showError("serialPort") && <small className="field-error">请填写串口设备</small>}
               </label>
+              <div className="field-row">
+                <label className="field">
+                  <span>波特率</span>
+                  <input
+                    type="number"
+                    value={form.baudRate}
+                    onChange={(e) => set("baudRate", Number(e.target.value) || 115200)}
+                  />
+                </label>
+                <label className="field narrow">
+                  <span>数据位</span>
+                  <input
+                    type="number"
+                    value={form.dataBits}
+                    onChange={(e) => set("dataBits", Number(e.target.value) || 8)}
+                  />
+                </label>
+                <label className="field narrow">
+                  <span>停止位</span>
+                  <input
+                    type="number"
+                    value={form.stopBits}
+                    onChange={(e) => set("stopBits", Number(e.target.value) || 1)}
+                  />
+                </label>
+                <label className="field narrow">
+                  <span>校验</span>
+                  <select
+                    value={form.parity}
+                    onChange={(e) => set("parity", e.target.value)}
+                  >
+                    <option value="none">无</option>
+                    <option value="odd">奇</option>
+                    <option value="even">偶</option>
+                  </select>
+                </label>
+              </div>
             </>
           )}
-
-          <div className="field-row">
-            <label className="field">
-              <span>终端类型</span>
-              <input
-                value={form.terminal}
-                onChange={(e) => set("terminal", e.target.value)}
-              />
-            </label>
-            <label className="field narrow">
-              <span>保活间隔（秒）</span>
-              <input
-                type="number"
-                value={form.keepaliveInterval}
-                onChange={(e) => set("keepaliveInterval", Number(e.target.value) || 0)}
-              />
-            </label>
-          </div>
 
           <label className="field">
             <span>备注</span>

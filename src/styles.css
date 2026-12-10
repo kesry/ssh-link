@@ -1264,3 +1264,202 @@ body.resizing .splitter::after {
 .icon-btn.danger:hover {
   color: var(--danger);
 }
+
+/* ---------- Host tree ---------- */
+.tree-group {
+  margin-bottom: 2px;
+}
+
+.tree-group-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.tree-group-head:hover {
+  background: var(--bg-elev-2);
+}
+
+.tree-arrow {
+  width: 10px;
+  font-size: 10px;
+}
+
+.tree-group-name {
+  flex: 1;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-count {
+  font-size: 10.5px;
+  background: var(--bg-elev-2);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+
+.tree-host {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: default;
+  font-size: 12.5px;
+}
+
+.tree-host:hover {
+  background: var(--bg-elev-2);
+}
+
+.host-kind {
+  font-size: 11px;
+}
+
+.tree-host-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Field validation ---------- */
+.field > span em {
+  color: var(--danger);
+  font-style: normal;
+  margin-left: 2px;
+}
+
+.field.invalid input,
+.field.invalid textarea,
+.field.invalid select {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.field-hint {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.field select {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  font-size: 13px;
+}
+
+/* ---------- Settings dialog ---------- */
+.settings-dialog {
+  width: 640px;
+}
+
+.settings-body {
+  display: flex;
+  min-height: 320px;
+}
+
+.settings-nav {
+  width: 150px;
+  flex: none;
+  border-right: 1px solid var(--border-subtle);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-nav button {
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.settings-nav button:hover {
+  background: var(--bg-elev-2);
+}
+
+.settings-nav button.active {
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.settings-content {
+  flex: 1;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--yellow) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.settings-error {
+  color: var(--danger);
+  font-size: 12px;
+  margin-right: auto;
+}
+
+.settings-saved {
+  color: var(--green);
+  font-size: 12px;
+  margin-right: auto;
+}
+
+/* ---------- Light theme fixes ---------- */
+:root[data-theme="light"] .terminal-area {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .terminal-overlay {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--text-dim);
+}
+
+:root[data-theme="light"] .empty-state,
+:root[data-theme="light"] .empty-state h1 {
+  color: var(--text);
+}
+
+:root[data-theme="light"] .empty-state p {
+  color: var(--text-dim);
+}
+
+.terminal-pane.light {
+  background: #ffffff;
+}
+
+.terminal-pane.dark {
+  background: #0d1117;
+}

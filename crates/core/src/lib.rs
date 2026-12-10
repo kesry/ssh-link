@@ -1,12 +1,17 @@
-//! ssh-link core: connection profiles, persistence and SSH session management.
+//! ssh-link core: connection profiles, persistence, SSH and serial sessions.
 
+pub mod crypto;
 pub mod models;
+pub mod serial;
 pub mod session;
+pub mod settings;
 pub mod ssh;
 pub mod store;
 
 pub use models::{
-    AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus,
+    AuthMethod, ConnectionKind, DiskInfo, FileEntry, HostConfig, Metrics, SessionInfo,
+    SessionStatus,
 };
 pub use session::{SessionEvent, SessionManager, SessionTask};
+pub use settings::{Settings, SettingsView};
 pub use store::{Store, StoreError};

@@ -1,107 +1,144 @@
-//! JSON-backed persistence for saved hosts.
+//! Persistence: application settings plus the encrypted hosts data file.
+//!
+//! The hosts file lives in the user-configured data directory and is encrypted
+//! with AES-256-GCM, so host addresses, usernames and passwords never hit disk
+//! in plaintext.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Mutex;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
+
+use crate::crypto;
 use crate::models::HostConfig;
-use uuid::Uuid;
+use crate::settings::{Settings, SettingsView};
 
-/// A simple file-backed store for [`HostConfig`] records.
-///
-/// Persistence is a single JSON file (an array of hosts). Reads and writes are
-/// small and synchronous; callers that do a lot of concurrent writes should
-/// wrap this in a `tokio::sync::Mutex` themselves.
-#[derive(Debug, Clone)]
+/// Central data manager: settings + hosts.
 pub struct Store {
-    path: PathBuf,
+    settings_path: PathBuf,
+    inner: Mutex<Settings>,
 }
 
 impl Store {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+    pub fn new(config_dir: impl Into<PathBuf>) -> Self {
+        let config_dir = config_dir.into();
+        let settings_path = config_dir.join("settings.json");
+        let settings = Settings::load(&settings_path);
+        Self {
+            settings_path,
+            inner: Mutex::new(settings),
+        }
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn settings_view(&self) -> SettingsView {
+        self.lock().view()
     }
 
-    /// Load all hosts. A missing file yields an empty list.
-    pub fn load(&self) -> Result<Vec<HostConfig>, StoreError> {
-        if !self.path.exists() {
+    pub fn save_settings(&self, view: SettingsView) -> Result<SettingsView, StoreError> {
+        let mut guard = self.lock();
+        guard.apply_view(&view);
+        if guard.encryption_key.is_none() {
+            let key = crypto::generate_key().map_err(StoreError::Crypto)?;
+            guard.encryption_key = Some(STANDARD.encode(key));
+        }
+        guard
+            .save(&self.settings_path)
+            .map_err(StoreError::Settings)?;
+        Ok(guard.view())
+    }
+
+    pub fn data_dir(&self) -> Option<String> {
+        self.lock()
+            .data_dir
+            .clone()
+            .filter(|d| !d.trim().is_empty())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Settings> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn key(&self) -> Result<[u8; 32], StoreError> {
+        let b64 = self
+            .lock()
+            .encryption_key
+            .clone()
+            .ok_or(StoreError::NoKey)?;
+        let bytes = STANDARD
+            .decode(&b64)
+            .map_err(|e| StoreError::Crypto(e.to_string()))?;
+        if bytes.len() != 32 {
+            return Err(StoreError::Crypto("加密密钥长度不正确".to_string()));
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&bytes);
+        Ok(key)
+    }
+
+    fn hosts_path(&self) -> Option<PathBuf> {
+        self.data_dir().map(|d| PathBuf::from(d).join("hosts.enc"))
+    }
+
+    pub fn load_hosts(&self) -> Result<Vec<HostConfig>, StoreError> {
+        let Some(path) = self.hosts_path() else {
+            return Ok(Vec::new());
+        };
+        if !path.exists() {
             return Ok(Vec::new());
         }
-        let raw = std::fs::read_to_string(&self.path).map_err(|e| StoreError::Read {
-            path: self.path.clone(),
-            source: e,
-        })?;
-        if raw.trim().is_empty() {
-            return Ok(Vec::new());
-        }
-        serde_json::from_str(&raw).map_err(|e| StoreError::Parse {
-            path: self.path.clone(),
-            source: e,
-        })
+        let data = std::fs::read(&path).map_err(StoreError::Io)?;
+        let key = self.key()?;
+        let plain = crypto::decrypt(&key, &data).map_err(StoreError::Crypto)?;
+        serde_json::from_slice(&plain).map_err(StoreError::Parse)
     }
 
-    /// Persist the full host list atomically.
-    pub fn save(&self, hosts: &[HostConfig]) -> Result<(), StoreError> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| StoreError::Write {
-                path: self.path.clone(),
-                source: e,
-            })?;
+    pub fn save_hosts(&self, hosts: &[HostConfig]) -> Result<(), StoreError> {
+        let path = self.hosts_path().ok_or(StoreError::NoDataDir)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(StoreError::Io)?;
         }
-        let json =
-            serde_json::to_string_pretty(hosts).map_err(|e| StoreError::Serialize { source: e })?;
-        let tmp = self.path.with_extension("json.tmp");
-        std::fs::write(&tmp, json).map_err(|e| StoreError::Write {
-            path: tmp.clone(),
-            source: e,
-        })?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| StoreError::Write {
-            path: self.path.clone(),
-            source: e,
-        })?;
+        let key = self.key()?;
+        let json = serde_json::to_vec(hosts).map_err(StoreError::Serialize)?;
+        let enc = crypto::encrypt(&key, &json).map_err(StoreError::Crypto)?;
+        std::fs::write(&path, enc).map_err(StoreError::Io)?;
         Ok(())
     }
 
-    /// Look up one host by id.
     pub fn get(&self, id: &str) -> Result<Option<HostConfig>, StoreError> {
-        Ok(self.load()?.into_iter().find(|h| h.id == id))
+        Ok(self.load_hosts()?.into_iter().find(|h| h.id == id))
     }
 
-    /// Insert or update a host. Returns the stored record.
     pub fn upsert(&self, host: HostConfig) -> Result<HostConfig, StoreError> {
-        let mut hosts = self.load()?;
+        let mut hosts = self.load_hosts()?;
         match hosts.iter_mut().find(|h| h.id == host.id) {
             Some(existing) => *existing = host.clone(),
             None => hosts.push(host.clone()),
         }
-        self.save(&hosts)?;
+        self.save_hosts(&hosts)?;
         Ok(host)
     }
 
-    /// Remove a host. Returns `true` when a record was removed.
     pub fn delete(&self, id: &str) -> Result<bool, StoreError> {
-        let mut hosts = self.load()?;
+        let mut hosts = self.load_hosts()?;
         let before = hosts.len();
         hosts.retain(|h| h.id != id);
         if hosts.len() == before {
             return Ok(false);
         }
-        self.save(&hosts)?;
+        self.save_hosts(&hosts)?;
         Ok(true)
     }
 
-    /// Replace the entire list with a new one (used by import).
     pub fn replace_all(&self, hosts: Vec<HostConfig>) -> Result<(), StoreError> {
-        self.save(&hosts)
+        self.save_hosts(&hosts)
     }
 
-    /// Ensure every host has an id, assigning one when missing.
     pub fn normalize(hosts: &mut [HostConfig]) {
         for h in hosts.iter_mut() {
             if h.id.trim().is_empty() {
-                h.id = Uuid::new_v4().to_string();
+                h.id = uuid::Uuid::new_v4().to_string();
             }
         }
     }
@@ -109,47 +146,47 @@ impl Store {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("failed to read {path}: {source}")]
-    Read {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("failed to write {path}: {source}")]
-    Write {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-    #[error("failed to parse {path}: {source}")]
-    Parse {
-        path: PathBuf,
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("failed to serialize hosts: {source}")]
-    Serialize {
-        #[source]
-        source: serde_json::Error,
-    },
+    #[error("尚未在设置中配置数据保存位置")]
+    NoDataDir,
+    #[error("数据加密密钥未初始化")]
+    NoKey,
+    #[error("数据文件读写失败: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("数据文件解析失败: {0}")]
+    Parse(#[from] serde_json::Error),
+    #[error("数据序列化失败: {0}")]
+    Serialize(serde_json::Error),
+    #[error("加密/解密失败: {0}")]
+    Crypto(String),
+    #[error("设置保存失败: {0}")]
+    Settings(String),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::AuthMethod;
+    use crate::models::{AuthMethod, ConnectionKind, HostConfig};
 
-    fn tmp_store() -> Store {
-        let dir = std::env::temp_dir().join(format!("ssh-link-test-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        Store::new(dir.join("hosts.json"))
+    fn tmp_store() -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("ssh-link-test-{}", uuid::Uuid::new_v4()));
+        let data_dir = dir.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let store = Store::new(&dir);
+        store
+            .save_settings(SettingsView {
+                data_dir: Some(data_dir.to_string_lossy().to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        (store, data_dir)
     }
 
     fn host(name: &str) -> HostConfig {
         HostConfig {
-            id: Uuid::new_v4().to_string(),
+            id: uuid::Uuid::new_v4().to_string(),
             name: name.into(),
             group: String::new(),
+            kind: ConnectionKind::Ssh,
             host: "127.0.0.1".into(),
             port: 22,
             username: "root".into(),
@@ -157,29 +194,34 @@ mod tests {
             terminal: "xterm-256color".into(),
             keepalive_interval: 30,
             notes: String::new(),
+            ..Default::default()
         }
     }
 
     #[test]
     fn upsert_and_delete_roundtrip() {
-        let s = tmp_store();
+        let (store, _) = tmp_store();
         let h = host("a");
-        s.upsert(h.clone()).unwrap();
-        assert_eq!(s.load().unwrap().len(), 1);
-        assert_eq!(s.get(&h.id).unwrap().unwrap().name, "a");
+        store.upsert(h.clone()).unwrap();
+        assert_eq!(store.load_hosts().unwrap().len(), 1);
+        assert_eq!(store.get(&h.id).unwrap().unwrap().name, "a");
 
         let mut updated = h.clone();
         updated.name = "b".into();
-        s.upsert(updated).unwrap();
-        assert_eq!(s.load().unwrap().len(), 1);
+        store.upsert(updated).unwrap();
+        assert_eq!(store.load_hosts().unwrap().len(), 1);
 
-        assert!(s.delete(&h.id).unwrap());
-        assert!(s.load().unwrap().is_empty());
+        assert!(store.delete(&h.id).unwrap());
+        assert!(store.load_hosts().unwrap().is_empty());
     }
 
     #[test]
-    fn missing_file_is_empty() {
-        let s = tmp_store();
-        assert!(s.load().unwrap().is_empty());
+    fn hosts_file_is_encrypted() {
+        let (store, data_dir) = tmp_store();
+        store.upsert(host("top-secret-host")).unwrap();
+        let raw = std::fs::read(data_dir.join("hosts.enc")).unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(!text.contains("top-secret-host"));
+        assert!(!text.contains("127.0.0.1"));
     }
 }

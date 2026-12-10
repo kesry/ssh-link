@@ -1,6 +1,13 @@
 import { create } from "zustand";
 import { api } from "./api";
-import type { FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus } from "./types";
+import type {
+  FileEntry,
+  HostConfig,
+  Metrics,
+  SessionInfo,
+  SessionStatus,
+  Settings,
+} from "./types";
 
 export type Theme = "dark" | "light";
 
@@ -21,6 +28,9 @@ interface AppState {
   sessions: SessionInfo[];
   activeId: string | null;
   ready: boolean;
+
+  settings: Settings;
+  settingsOpen: boolean;
 
   dirCache: Record<string, FileEntry[]>;
   expanded: Record<string, boolean>;
@@ -44,6 +54,7 @@ interface AppState {
   removeHost: (id: string) => Promise<void>;
   importHosts: (json: string) => Promise<void>;
   exportHosts: () => Promise<string>;
+  testHost: (host: HostConfig) => Promise<string>;
 
   connectHost: (hostId: string) => Promise<void>;
   connectForm: () => Promise<void>;
@@ -64,6 +75,11 @@ interface AppState {
   refreshMetrics: () => Promise<void>;
   setConnection: (patch: Partial<ConnectionForm>) => void;
   syncConnectionFromActive: () => Promise<void>;
+
+  loadSettings: () => Promise<void>;
+  saveSettings: (s: Settings) => Promise<void>;
+  openSettings: () => void;
+  closeSettings: () => void;
 
   setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
@@ -87,6 +103,15 @@ export const useStore = create<AppState>()((set, get) => ({
   activeId: null,
   ready: false,
 
+  settings: {
+    dataDir: null,
+    theme: savedTheme,
+    fontFamily: "'JetBrains Mono', Menlo, Consolas, monospace",
+    fontSize: 13,
+    keepaliveInterval: 30,
+  },
+  settingsOpen: false,
+
   dirCache: {},
   expanded: { "/": true },
   currentPath: "/",
@@ -98,14 +123,21 @@ export const useStore = create<AppState>()((set, get) => ({
   hostDialog: { open: false },
 
   theme: savedTheme,
-  leftWidth: 340,
+  leftWidth: 300,
   rightWidth: 300,
-  hostsHeight: 200,
+  hostsHeight: 220,
   sendHeight: 170,
 
   init: async () => {
-    const [hosts, sessions] = await Promise.all([api.listHosts(), api.listSessions()]);
-    set({ hosts, sessions, ready: true });
+    const [settings, hosts, sessions] = await Promise.all([
+      api.getSettings(),
+      api.listHosts(),
+      api.listSessions(),
+    ]);
+    const theme = (settings.theme as Theme) || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("ssh-link-theme", theme);
+    set({ settings, hosts, sessions, ready: true, theme });
   },
 
   refreshHosts: async () => set({ hosts: await api.listHosts() }),
@@ -127,6 +159,8 @@ export const useStore = create<AppState>()((set, get) => ({
 
   exportHosts: () => api.exportHosts(),
 
+  testHost: (host) => api.testConnection(host),
+
   connectHost: async (hostId) => {
     const info = await api.sessionStart(hostId, 120, 30);
     set((s) => ({
@@ -145,13 +179,19 @@ export const useStore = create<AppState>()((set, get) => ({
       id: "",
       name: `${c.user}@${c.host}`,
       group: "",
+      kind: "ssh",
       host: c.host.trim(),
       port: c.port,
       username: c.user.trim(),
       auth: c.password ? { type: "password", password: c.password } : { type: "agent" },
       terminal: "xterm-256color",
-      keepaliveInterval: 30,
+      keepaliveInterval: get().settings.keepaliveInterval,
       notes: "",
+      serialPort: "",
+      baudRate: 115200,
+      dataBits: 8,
+      parity: "none",
+      stopBits: 1,
     };
     const info = await api.sessionStartRaw(host, 120, 30);
     set((s) => ({
@@ -168,15 +208,21 @@ export const useStore = create<AppState>()((set, get) => ({
     if (!c.host.trim() || !c.user.trim()) return;
     await get().upsertHost({
       id: crypto.randomUUID(),
-      name: `${c.user}@${c.host}`,
+      name: c.host.trim(),
       group: "",
+      kind: "ssh",
       host: c.host.trim(),
       port: c.port,
       username: c.user.trim(),
       auth: c.password ? { type: "password", password: c.password } : { type: "agent" },
       terminal: "xterm-256color",
-      keepaliveInterval: 30,
+      keepaliveInterval: get().settings.keepaliveInterval,
       notes: "",
+      serialPort: "",
+      baudRate: 115200,
+      dataBits: 8,
+      parity: "none",
+      stopBits: 1,
     });
   },
 
@@ -290,15 +336,34 @@ export const useStore = create<AppState>()((set, get) => ({
     }
   },
 
+  loadSettings: async () => {
+    const settings = await api.getSettings();
+    const theme = (settings.theme as Theme) || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    set({ settings, theme });
+  },
+
+  saveSettings: async (s) => {
+    const saved = await api.saveSettings(s);
+    const theme = (saved.theme as Theme) || "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("ssh-link-theme", theme);
+    set({ settings: saved, theme });
+  },
+
+  openSettings: () => set({ settingsOpen: true }),
+  closeSettings: () => set({ settingsOpen: false }),
+
   setTheme: (theme) => {
     localStorage.setItem("ssh-link-theme", theme);
     document.documentElement.setAttribute("data-theme", theme);
     set({ theme });
+    void get().saveSettings({ ...get().settings, theme });
   },
   toggleTheme: () => get().setTheme(get().theme === "dark" ? "light" : "dark"),
 
-  setLeftWidth: (w) => set({ leftWidth: Math.max(240, Math.min(600, w)) }),
-  setRightWidth: (w) => set({ rightWidth: Math.max(240, Math.min(600, w)) }),
+  setLeftWidth: (w) => set({ leftWidth: Math.max(220, Math.min(600, w)) }),
+  setRightWidth: (w) => set({ rightWidth: Math.max(220, Math.min(600, w)) }),
   setHostsHeight: (h) => set({ hostsHeight: Math.max(80, h) }),
   setSendHeight: (h) => set({ sendHeight: Math.max(90, h) }),
 

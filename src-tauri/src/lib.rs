@@ -11,10 +11,10 @@ use tokio::sync::mpsc;
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
+            let config_dir = app.path().app_config_dir()?;
+            std::fs::create_dir_all(&config_dir)?;
 
-            let store = Store::new(data_dir.join("hosts.json"));
+            let store = Store::new(config_dir);
             let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
             let manager = SessionManager::new(events_tx);
 
@@ -47,6 +47,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_settings,
+            commands::save_settings,
+            commands::test_connection,
             commands::list_hosts,
             commands::save_host,
             commands::delete_host,

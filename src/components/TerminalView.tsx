@@ -4,8 +4,9 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api, onSessionData, onSessionStatus } from "../api";
 import type { SessionInfo } from "../types";
+import { useStore } from "../store";
 
-const theme = {
+const darkTheme = {
   background: "#0d1117",
   foreground: "#e6edf3",
   cursor: "#58a6ff",
@@ -29,6 +30,30 @@ const theme = {
   brightWhite: "#f0f6fc",
 };
 
+const lightTheme = {
+  background: "#ffffff",
+  foreground: "#1f2328",
+  cursor: "#0969da",
+  cursorAccent: "#ffffff",
+  selectionBackground: "#b6d7ff",
+  black: "#24292f",
+  red: "#cf222e",
+  green: "#1a7f37",
+  yellow: "#9a6700",
+  blue: "#0969da",
+  magenta: "#8250df",
+  cyan: "#1b7c83",
+  white: "#6e7781",
+  brightBlack: "#57606a",
+  brightRed: "#a40e26",
+  brightGreen: "#1a7f37",
+  brightYellow: "#633c01",
+  brightBlue: "#218bff",
+  brightMagenta: "#a475f9",
+  brightCyan: "#3192aa",
+  brightWhite: "#8c959f",
+};
+
 const registry = new Map<string, Terminal>();
 
 export function clearTerminal(id: string) {
@@ -37,8 +62,7 @@ export function clearTerminal(id: string) {
 
 export function copySelection(id: string) {
   const t = registry.get(id);
-  if (!t) return;
-  const sel = t.getSelection();
+  const sel = t?.getSelection();
   if (sel) void navigator.clipboard.writeText(sel);
 }
 
@@ -49,17 +73,20 @@ export function focusTerminal(id: string) {
 export function TerminalView({ session }: { session: SessionInfo }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionId = session.id;
+  const theme = useStore((s) => s.theme);
+  const settings = useStore((s) => s.settings);
+  const termRef = useRef<Terminal | null>(null);
 
+  // Create the terminal once per session.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const term = new Terminal({
       cursorBlink: true,
-      fontSize: 13,
-      fontFamily:
-        "'JetBrains Mono', 'Fira Code', Menlo, Consolas, 'Courier New', monospace",
-      theme,
+      fontSize: settings.fontSize || 13,
+      fontFamily: settings.fontFamily,
+      theme: theme === "dark" ? darkTheme : lightTheme,
       scrollback: 10000,
       convertEol: false,
     });
@@ -73,6 +100,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     }
     term.focus();
     registry.set(sessionId, term);
+    termRef.current = term;
 
     let disposed = false;
     const dataSub = term.onData((data) => {
@@ -107,17 +135,31 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       ro.disconnect();
       unlisteners.forEach((fn) => fn());
       registry.delete(sessionId);
+      termRef.current = null;
       term.dispose();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
+  // Apply theme / font changes without recreating the terminal.
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.theme = theme === "dark" ? darkTheme : lightTheme;
+    term.options.fontSize = settings.fontSize || 13;
+    term.options.fontFamily = settings.fontFamily;
+  }, [theme, settings.fontSize, settings.fontFamily]);
+
   return (
-    <div className="terminal-pane">
+    <div className={`terminal-pane ${theme === "light" ? "light" : "dark"}`}>
       <div className="terminal" ref={containerRef} />
       {session.status === "connecting" && (
         <div className="terminal-overlay">
           <div className="spinner" />
-          <span>连接 {session.user}@{session.host}…</span>
+          <span>
+            连接 {session.user ? `${session.user}@` : ""}
+            {session.host}…
+          </span>
         </div>
       )}
       {session.status === "error" && (

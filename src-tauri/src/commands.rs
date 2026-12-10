@@ -1,14 +1,36 @@
 //! Tauri command layer: bridges the frontend to the core library.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use ssh_link_core::{FileEntry, HostConfig, Metrics, SessionInfo, SessionManager, Store};
+use ssh_link_core::{
+    FileEntry, HostConfig, Metrics, SessionInfo, SessionManager, SettingsView, Store,
+};
 use tauri::State;
+
+// --- settings --------------------------------------------------------------
+
+#[tauri::command]
+pub fn get_settings(store: State<'_, Store>) -> SettingsView {
+    store.settings_view()
+}
+
+#[tauri::command]
+pub fn save_settings(
+    store: State<'_, Store>,
+    settings: SettingsView,
+) -> Result<SettingsView, String> {
+    store.save_settings(settings).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn test_connection(host: HostConfig) -> Result<String, String> {
+    ssh_link_core::ssh::test_connection(&host).await
+}
 
 // --- saved hosts -----------------------------------------------------------
 
 #[tauri::command]
 pub fn list_hosts(store: State<'_, Store>) -> Result<Vec<HostConfig>, String> {
-    store.load().map_err(|e| e.to_string())
+    store.load_hosts().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -32,7 +54,7 @@ pub fn import_hosts(store: State<'_, Store>, json: String) -> Result<usize, Stri
 
 #[tauri::command]
 pub fn export_hosts(store: State<'_, Store>) -> Result<String, String> {
-    let hosts = store.load().map_err(|e| e.to_string())?;
+    let hosts = store.load_hosts().map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&hosts).map_err(|e| e.to_string())
 }
 

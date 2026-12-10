@@ -1,8 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus } from "./types";
+import type {
+  FileEntry,
+  HostConfig,
+  Metrics,
+  SessionInfo,
+  SessionStatus,
+  Settings,
+} from "./types";
 
 export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+  testConnection: (host: HostConfig) => invoke<string>("test_connection", { host }),
+
   listHosts: () => invoke<HostConfig[]>("list_hosts"),
   saveHost: (host: HostConfig) => invoke<HostConfig>("save_host", { host }),
   deleteHost: (id: string) => invoke<boolean>("delete_host", { id }),

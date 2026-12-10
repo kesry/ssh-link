@@ -3,10 +3,13 @@ export type AuthMethod =
   | { type: "password"; password: string }
   | { type: "privateKey"; keyPath: string; passphrase: string | null };
 
+export type ConnectionKind = "ssh" | "serial";
+
 export interface HostConfig {
   id: string;
   name: string;
   group: string;
+  kind: ConnectionKind;
   host: string;
   port: number;
   username: string;
@@ -14,6 +17,11 @@ export interface HostConfig {
   terminal: string;
   keepaliveInterval: number;
   notes: string;
+  serialPort: string;
+  baudRate: number;
+  dataBits: number;
+  parity: string;
+  stopBits: number;
 }
 
 export type SessionStatus = "connecting" | "connected" | "error" | "closed";
@@ -68,11 +76,20 @@ export interface Metrics {
   disks: DiskInfo[];
 }
 
+export interface Settings {
+  dataDir: string | null;
+  theme: string;
+  fontFamily: string;
+  fontSize: number;
+  keepaliveInterval: number;
+}
+
 export function emptyHost(): HostConfig {
   return {
     id: "",
     name: "",
     group: "",
+    kind: "ssh",
     host: "",
     port: 22,
     username: "",
@@ -80,5 +97,10 @@ export function emptyHost(): HostConfig {
     terminal: "xterm-256color",
     keepaliveInterval: 30,
     notes: "",
+    serialPort: "",
+    baudRate: 115200,
+    dataBits: 8,
+    parity: "none",
+    stopBits: 1,
   };
 }

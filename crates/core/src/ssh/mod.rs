@@ -48,12 +48,14 @@ pub async fn connect_and_shell(
     session_id: &str,
     events: &mpsc::UnboundedSender<SessionEvent>,
 ) -> Result<(SharedHandle, russh::Channel<client::Msg>), String> {
-    let mut config = Config::default();
-    config.inactivity_timeout = Some(Duration::from_secs(30));
-    config.keepalive_interval = if host.keepalive_interval > 0 {
-        Some(Duration::from_secs(host.keepalive_interval))
-    } else {
-        None
+    let config = Config {
+        inactivity_timeout: Some(Duration::from_secs(30)),
+        keepalive_interval: if host.keepalive_interval > 0 {
+            Some(Duration::from_secs(host.keepalive_interval))
+        } else {
+            None
+        },
+        ..Config::default()
     };
 
     let addr = (host.host.as_str(), host.port);
@@ -421,10 +423,22 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
 
     if let Some(host) = secs.get("HOST") {
         let lines: Vec<&str> = host.lines().filter(|l| !l.trim().is_empty()).collect();
-        m.hostname = lines.first().map(|s| s.trim().to_string()).unwrap_or_default();
-        m.arch = lines.get(1).map(|s| s.trim().to_string()).unwrap_or_default();
-        m.kernel = lines.get(2).map(|s| s.trim().to_string()).unwrap_or_default();
-        m.cpu_count = lines.get(3).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+        m.hostname = lines
+            .first()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        m.arch = lines
+            .get(1)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        m.kernel = lines
+            .get(2)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        m.cpu_count = lines
+            .get(3)
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0);
     }
     if let Some(os) = secs.get("OS") {
         for line in os.lines() {
@@ -514,7 +528,10 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
             let total: u64 = fields[1].parse().unwrap_or(0);
             let used: u64 = fields[2].parse().unwrap_or(0);
             let mount = fields[5].to_string();
-            let percent = fields[4].trim_end_matches('%').parse::<f32>().unwrap_or(0.0);
+            let percent = fields[4]
+                .trim_end_matches('%')
+                .parse::<f32>()
+                .unwrap_or(0.0);
             if total == 0 {
                 continue;
             }
@@ -554,4 +571,33 @@ fn parse_net(text: &str) -> Option<(u64, u64)> {
         }
     }
     best
+}
+
+/// Test TCP reachability of an SSH host and read its banner (no auth).
+pub async fn test_connection(host: &HostConfig) -> Result<String, String> {
+    use tokio::io::AsyncReadExt;
+
+    let addr = format!("{}:{}", host.host, host.port);
+    let mut socket = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::net::TcpStream::connect(&addr),
+    )
+    .await
+    .map_err(|_| format!("连接 {addr} 超时"))?
+    .map_err(|e| format!("连接 {addr} 失败: {e}"))?;
+
+    let mut buf = [0u8; 256];
+    let n = tokio::time::timeout(Duration::from_secs(3), socket.read(&mut buf))
+        .await
+        .map_err(|_| "读取 SSH 标识超时".to_string())?
+        .map_err(|e| format!("读取失败: {e}"))?;
+
+    let banner = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+    if banner.starts_with("SSH-") {
+        Ok(format!("连接成功: {banner}"))
+    } else if banner.is_empty() {
+        Ok("TCP 连接成功（未收到 SSH 标识）".to_string())
+    } else {
+        Ok(format!("TCP 连接成功（非 SSH 服务: {banner}）"))
+    }
 }

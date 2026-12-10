@@ -2,7 +2,6 @@ import { useEffect, useMemo } from "react";
 import { onSessionExit, onSessionStatus } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
-import { ConnectionBar } from "./components/ConnectionBar";
 import { HostsPanel } from "./components/HostsPanel";
 import { DirPanel } from "./components/DirPanel";
 import { SystemPanel } from "./components/SystemPanel";
@@ -13,6 +12,7 @@ import { SendPanel } from "./components/SendPanel";
 import { Splitter } from "./components/Splitter";
 import { StatusBar } from "./components/StatusBar";
 import { HostDialog } from "./components/HostDialog";
+import { SettingsDialog } from "./components/SettingsDialog";
 
 export default function App() {
   const store = useStore();
@@ -21,12 +21,14 @@ export default function App() {
     sessions,
     activeId,
     hostDialog,
+    settingsOpen,
     metrics,
     latencyMs,
     leftWidth,
     rightWidth,
     hostsHeight,
     sendHeight,
+    settings,
     init,
     setActive,
     closeSession,
@@ -85,7 +87,6 @@ export default function App() {
   return (
     <div className="app">
       <TopBar />
-      <ConnectionBar />
       <div className="workspace">
         <div className="panel left-panel" style={{ width: leftWidth }}>
           <div className="hosts-section" style={{ height: hostsHeight }}>
@@ -106,7 +107,7 @@ export default function App() {
         <Splitter
           orientation="vertical"
           value={leftWidth}
-          min={240}
+          min={220}
           max={600}
           onResize={setLeftWidth}
         />
@@ -126,7 +127,11 @@ export default function App() {
               <div className="empty-state">
                 <div className="empty-mark">⚡</div>
                 <h1>SSH LINK</h1>
-                <p>在上方填写主机信息并点击「连接」，或从左侧主机列表中选择已保存的连接。</p>
+                <p>
+                  {settings.dataDir
+                    ? "在左侧主机列表双击连接，或点击 ＋ 新建连接。"
+                    : "请先点击右上角 ⚙ 设置数据保存位置，然后才能创建连接。"}
+                </p>
               </div>
             )}
           </div>
@@ -147,7 +152,7 @@ export default function App() {
         <Splitter
           orientation="vertical"
           value={rightWidth}
-          min={240}
+          min={220}
           max={600}
           invert
           onResize={setRightWidth}
@@ -173,6 +178,7 @@ export default function App() {
           onClose={closeHostDialog}
         />
       )}
+      {settingsOpen && <SettingsDialog />}
     </div>
   );
 }

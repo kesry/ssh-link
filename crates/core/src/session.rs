@@ -102,21 +102,45 @@ impl SessionManager {
         let inner = self.inner.clone();
         let events = self.inner.events_tx.clone();
         let fut = async move {
-            match ssh::connect_and_shell(&host, cols, rows, &id, &events).await {
-                Ok((handle, channel)) => {
-                    let _ = handle_cell.set(handle.clone());
-                    let code =
-                        ssh::drive_shell(handle, channel, stdin_rx, resize_rx, id.clone(), events.clone())
-                            .await;
-                    let _ = events.send(SessionEvent::Exit { id: id.clone(), code });
-                }
-                Err(message) => {
-                    let _ = events.send(SessionEvent::Status {
+            match host.kind {
+                crate::models::ConnectionKind::Serial => {
+                    crate::serial::run_serial_session(host, stdin_rx, id.clone(), events.clone())
+                        .await;
+                    let _ = events.send(SessionEvent::Exit {
                         id: id.clone(),
-                        status: SessionStatus::Error,
-                        message,
+                        code: None,
                     });
-                    let _ = events.send(SessionEvent::Exit { id: id.clone(), code: None });
+                }
+                crate::models::ConnectionKind::Ssh => {
+                    match ssh::connect_and_shell(&host, cols, rows, &id, &events).await {
+                        Ok((handle, channel)) => {
+                            let _ = handle_cell.set(handle.clone());
+                            let code = ssh::drive_shell(
+                                handle,
+                                channel,
+                                stdin_rx,
+                                resize_rx,
+                                id.clone(),
+                                events.clone(),
+                            )
+                            .await;
+                            let _ = events.send(SessionEvent::Exit {
+                                id: id.clone(),
+                                code,
+                            });
+                        }
+                        Err(message) => {
+                            let _ = events.send(SessionEvent::Status {
+                                id: id.clone(),
+                                status: SessionStatus::Error,
+                                message,
+                            });
+                            let _ = events.send(SessionEvent::Exit {
+                                id: id.clone(),
+                                code: None,
+                            });
+                        }
+                    }
                 }
             }
             inner

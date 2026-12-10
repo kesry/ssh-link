@@ -3,10 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 /// How a connection authenticates to the remote host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AuthMethod {
     /// Try the SSH agent only (no credentials configured).
+    #[default]
     Agent,
     /// Password authentication.
     Password {
@@ -28,8 +29,17 @@ impl AuthMethod {
     }
 }
 
-/// A saved SSH host / connection profile.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Connection transport: SSH over TCP, or a local serial port.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionKind {
+    #[default]
+    Ssh,
+    Serial,
+}
+
+/// A saved host / connection profile (SSH or serial).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostConfig {
     /// Stable unique id.
@@ -39,14 +49,20 @@ pub struct HostConfig {
     /// Optional group/folder name. Empty string means "ungrouped".
     #[serde(default)]
     pub group: String,
-    /// Hostname or IP address.
+    /// Connection transport.
+    #[serde(default)]
+    pub kind: ConnectionKind,
+    /// Hostname or IP address (SSH only).
+    #[serde(default)]
     pub host: String,
-    /// TCP port.
+    /// TCP port (SSH only).
     #[serde(default = "default_port")]
     pub port: u16,
-    /// Login user.
+    /// Login user (SSH only).
+    #[serde(default)]
     pub username: String,
-    /// Authentication method.
+    /// Authentication method (SSH only).
+    #[serde(default = "default_auth")]
     pub auth: AuthMethod,
     /// Terminal type reported to the server (usually `xterm-256color`).
     #[serde(default = "default_terminal")]
@@ -57,13 +73,32 @@ pub struct HostConfig {
     /// Free-form notes shown in the UI.
     #[serde(default)]
     pub notes: String,
+
+    // --- serial fields ---
+    #[serde(default)]
+    pub serial_port: String,
+    #[serde(default = "default_baud")]
+    pub baud_rate: u32,
+    #[serde(default = "default_data_bits")]
+    pub data_bits: u8,
+    #[serde(default = "default_parity")]
+    pub parity: String,
+    #[serde(default = "default_stop_bits")]
+    pub stop_bits: u8,
 }
 
 impl HostConfig {
     /// `user@host` style summary used in tabs and the status bar.
     pub fn summary(&self) -> String {
-        format!("{}@{}", self.username, self.host)
+        match self.kind {
+            ConnectionKind::Serial => format!("串口 {}", self.serial_port),
+            ConnectionKind::Ssh => format!("{}@{}", self.username, self.host),
+        }
     }
+}
+
+fn default_auth() -> AuthMethod {
+    AuthMethod::Agent
 }
 
 fn default_port() -> u16 {
@@ -76,6 +111,22 @@ fn default_terminal() -> String {
 
 fn default_keepalive() -> u64 {
     30
+}
+
+fn default_baud() -> u32 {
+    115200
+}
+
+fn default_data_bits() -> u8 {
+    8
+}
+
+fn default_parity() -> String {
+    "none".to_string()
+}
+
+fn default_stop_bits() -> u8 {
+    1
 }
 
 /// Lifecycle state of a single terminal session.
@@ -188,14 +239,12 @@ mod tests {
         let h = HostConfig {
             id: "1".into(),
             name: "prod".into(),
-            group: String::new(),
             host: "example.com".into(),
             port: 22,
             username: "root".into(),
-            auth: AuthMethod::Agent,
             terminal: "xterm-256color".into(),
             keepalive_interval: 30,
-            notes: String::new(),
+            ..Default::default()
         };
         assert_eq!(h.summary(), "root@example.com");
     }
