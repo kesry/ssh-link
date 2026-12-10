@@ -1,13 +1,8 @@
+import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
 
-function Gauge({
-  percent,
-  color,
-}: {
-  percent: number;
-  color: string;
-}) {
+function Gauge({ percent, color }: { percent: number; color: string }) {
   const p = Math.max(0, Math.min(100, percent || 0));
   const r = 26;
   const c = 2 * Math.PI * r;
@@ -15,7 +10,7 @@ function Gauge({
   return (
     <div className="gauge">
       <svg width="64" height="64" viewBox="0 0 64 64">
-        <circle cx="32" cy="32" r={r} fill="none" stroke="#21262d" strokeWidth="6" />
+        <circle cx="32" cy="32" r={r} fill="none" stroke="var(--border-subtle)" strokeWidth="6" />
         <circle
           cx="32"
           cy="32"
@@ -48,6 +43,12 @@ function Bar({ percent, color }: { percent: number; color: string }) {
 
 export function SystemPanel() {
   const m = useStore((s) => s.metrics);
+  const [netIface, setNetIface] = useState("");
+
+  // Fall back to "全部" when the selected interface disappears.
+  useEffect(() => {
+    if (netIface && m && !m.net.some((n) => n.name === netIface)) setNetIface("");
+  }, [m, netIface]);
 
   if (!m) {
     return (
@@ -56,6 +57,10 @@ export function SystemPanel() {
       </aside>
     );
   }
+
+  const selected = netIface ? m.net.find((n) => n.name === netIface) : undefined;
+  const rxRate = selected ? selected.rxRate : m.rxRate;
+  const txRate = selected ? selected.txRate : m.txRate;
 
   return (
     <aside className="syspanel">
@@ -78,10 +83,10 @@ export function SystemPanel() {
           <span className="card-meta">{m.cpuCount} 核</span>
         </header>
         <div className="gauge-row">
-          <Gauge percent={m.cpuPercent} color="#3fb950" />
+          <Gauge percent={m.cpuPercent} color="var(--green)" />
           <div className="gauge-info">
             <div className="gauge-title">平均使用率</div>
-            <div className="gauge-value" style={{ color: "#3fb950" }}>
+            <div className="gauge-value" style={{ color: "var(--green)" }}>
               {m.cpuPercent.toFixed(1)}%
             </div>
             <div className="gauge-sub">
@@ -97,10 +102,10 @@ export function SystemPanel() {
           <span>▤ 内存</span>
         </header>
         <div className="gauge-row">
-          <Gauge percent={m.memPercent} color="#d29922" />
+          <Gauge percent={m.memPercent} color="var(--yellow)" />
           <div className="gauge-info">
             <div className="gauge-title">物理内存</div>
-            <div className="gauge-value" style={{ color: "#d29922" }}>
+            <div className="gauge-value" style={{ color: "var(--yellow)" }}>
               {m.memPercent.toFixed(1)}%
             </div>
             <div className="gauge-sub">
@@ -115,7 +120,7 @@ export function SystemPanel() {
             {formatBytes(m.swapUsed)} / {formatBytes(m.swapTotal)}
           </span>
         </div>
-        <Bar percent={m.swapPercent} color="#58a6ff" />
+        <Bar percent={m.swapPercent} color="var(--accent)" />
       </section>
 
       <section className="card">
@@ -123,9 +128,46 @@ export function SystemPanel() {
           <span>🌐 网络</span>
         </header>
         <div className="net-row">
-          <span className="net-iface">{m.netIface || "—"}</span>
-          <span className="net-up">↑ {formatRate(m.rxRate)}</span>
-          <span className="net-down">↓ {formatRate(m.txRate)}</span>
+          <select
+            className="net-select"
+            value={netIface}
+            onChange={(e) => setNetIface(e.target.value)}
+          >
+            <option value="">全部</option>
+            {m.net.map((n) => (
+              <option key={n.name} value={n.name}>
+                {n.name}
+              </option>
+            ))}
+          </select>
+          <span className="net-up">↑ {formatRate(rxRate)}</span>
+          <span className="net-down">↓ {formatRate(txRate)}</span>
+        </div>
+      </section>
+
+      <section className="card">
+        <header className="card-head">
+          <span>▦ 进程</span>
+          <span className="card-meta">{m.processes.length} 个</span>
+        </header>
+        <div className="proc-table">
+          <div className="proc-row proc-header">
+            <span className="proc-pid">PID</span>
+            <span className="proc-name">名称</span>
+            <span className="proc-cpu">CPU</span>
+            <span className="proc-mem">内存</span>
+          </div>
+          {m.processes.map((p) => (
+            <div className="proc-row" key={p.pid}>
+              <span className="proc-pid">{p.pid}</span>
+              <span className="proc-name ellipsis" title={p.name}>
+                {p.name}
+              </span>
+              <span className="proc-cpu">{p.cpu.toFixed(1)}%</span>
+              <span className="proc-mem">{p.mem.toFixed(1)}%</span>
+            </div>
+          ))}
+          {m.processes.length === 0 && <div className="proc-empty">—</div>}
         </div>
       </section>
 
@@ -140,7 +182,10 @@ export function SystemPanel() {
                 <span className="disk-mount">{d.mount}</span>
                 <span className="disk-pct">{Math.round(d.percent)}%</span>
               </div>
-              <Bar percent={d.percent} color={d.percent > 85 ? "#f85149" : "#3fb950"} />
+              <Bar
+                percent={d.percent}
+                color={d.percent > 85 ? "var(--danger)" : "var(--green)"}
+              />
               <div className="disk-sub">
                 {formatBytes(d.used)} / {formatBytes(d.total)}
               </div>

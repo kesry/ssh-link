@@ -1594,3 +1594,124 @@ body.resizing .splitter::after {
   font-size: 11px;
   white-space: nowrap;
 }
+
+/* ---------- Transfer progress (status bar) ---------- */
+.xfer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+}
+
+.xfer.done {
+  color: var(--green);
+}
+
+.xfer-icon {
+  font-size: 11px;
+}
+
+.xfer-bar {
+  width: 70px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.xfer-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.xfer.done .xfer-fill {
+  background: var(--green);
+}
+
+/* ---------- Directory "more" menu ---------- */
+.more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.more-menu {
+  position: absolute;
+  top: 24px;
+  right: 0;
+  left: auto;
+  min-width: 170px;
+}
+
+.ctx-check {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.dir-hidden-hint {
+  color: var(--text-dim);
+}
+
+/* ---------- Network interface selector ---------- */
+.net-select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+/* ---------- Process table ---------- */
+.proc-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 190px;
+  overflow-y: auto;
+  font-size: 11.5px;
+}
+
+.proc-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 46px 46px;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 0;
+}
+
+.proc-header {
+  color: var(--text-dim);
+  font-size: 11px;
+  position: sticky;
+  top: 0;
+  background: var(--bg-elev-2);
+}
+
+.proc-pid,
+.proc-cpu,
+.proc-mem {
+  color: var(--text-dim);
+  font-family: monospace;
+  text-align: right;
+}
+
+.proc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-cpu {
+  color: var(--yellow);
+}
+
+.proc-empty {
+  color: var(--text-dim);
+  text-align: center;
+  padding: 6px;
+}

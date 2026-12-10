@@ -53,6 +53,19 @@ export interface DiskInfo {
   percent: number;
 }
 
+export interface NetIf {
+  name: string;
+  rxRate: number;
+  txRate: number;
+}
+
+export interface ProcInfo {
+  pid: number;
+  name: string;
+  cpu: number;
+  mem: number;
+}
+
 export interface Metrics {
   hostname: string;
   os: string;
@@ -70,9 +83,10 @@ export interface Metrics {
   swapTotal: number;
   swapUsed: number;
   swapPercent: number;
-  netIface: string;
+  net: NetIf[];
   rxRate: number;
   txRate: number;
+  processes: ProcInfo[];
   disks: DiskInfo[];
 }
 

@@ -212,12 +212,36 @@ pub struct Metrics {
     pub swap_total: u64,
     pub swap_used: u64,
     pub swap_percent: f32,
-    pub net_iface: String,
-    /// Receive rate in bytes/second.
+    /// Per-interface network rates.
+    pub net: Vec<NetIf>,
+    /// Aggregate receive rate in bytes/second (all interfaces).
     pub rx_rate: f64,
-    /// Transmit rate in bytes/second.
+    /// Aggregate transmit rate in bytes/second (all interfaces).
     pub tx_rate: f64,
+    /// Top processes by CPU usage.
+    pub processes: Vec<ProcInfo>,
     pub disks: Vec<DiskInfo>,
+}
+
+/// One network interface's current rates.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetIf {
+    pub name: String,
+    pub rx_rate: f64,
+    pub tx_rate: f64,
+}
+
+/// One process row.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub name: String,
+    /// CPU usage percent.
+    pub cpu: f32,
+    /// Memory usage percent.
+    pub mem: f32,
 }
 
 impl Metrics {

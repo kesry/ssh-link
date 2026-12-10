@@ -17,6 +17,22 @@ pub fn run() {
             std::fs::create_dir_all(&config_dir)?;
 
             let store = Store::new(config_dir);
+
+            // One-time migration of hosts saved by the older plaintext release.
+            for legacy in [app.path().app_data_dir(), app.path().app_config_dir()]
+                .into_iter()
+                .flatten()
+            {
+                let path = legacy.join("hosts.json");
+                let _ = store.migrate_legacy_json(&path);
+            }
+
+            // Also try the configured data folder (imports plaintext hosts.json
+            // or a decryptable hosts.enc left there by an older release).
+            if let Some(dir) = store.data_dir() {
+                let _ = store.import_previous_dir(std::path::Path::new(&dir));
+            }
+
             let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
             let manager = SessionManager::new(events_tx);
 

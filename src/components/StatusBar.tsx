@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SessionInfo } from "../types";
 import { formatClock } from "../format";
+import { useStore } from "../store";
 
 export function StatusBar({
   session,
@@ -14,12 +15,15 @@ export function StatusBar({
   hostCount: number;
 }) {
   const [now, setNow] = useState(new Date());
+  const transfer = useStore((s) => s.transfer);
+
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
 
   const connected = session?.status === "connected";
+  const pct = transfer && transfer.total > 0 ? (transfer.done / transfer.total) * 100 : 0;
 
   return (
     <footer className="status-bar">
@@ -31,6 +35,20 @@ export function StatusBar({
             <span className="status-sep">·</span>
             <span>
               {session.user}@{session.host} · {session.host}:{session.port}
+            </span>
+          </>
+        )}
+        {transfer && (
+          <>
+            <span className="status-sep">·</span>
+            <span className={`xfer ${transfer.active ? "on" : "done"}`}>
+              <span className="xfer-icon">{transfer.active ? "⬆" : "✓"}</span>
+              <span>
+                {transfer.label} {transfer.done}/{transfer.total}
+              </span>
+              <span className="xfer-bar">
+                <span className="xfer-fill" style={{ width: `${pct}%` }} />
+              </span>
             </span>
           </>
         )}

@@ -13,6 +13,13 @@ export type Theme = "dark" | "light";
 
 export type SettingsTab = "storage" | "general" | "host";
 
+export interface TransferState {
+  active: boolean;
+  label: string;
+  done: number;
+  total: number;
+}
+
 interface ConnectionForm {
   host: string;
   port: number;
@@ -42,6 +49,7 @@ interface AppState {
 
   metrics: Metrics | null;
   latencyMs: number;
+  transfer: TransferState | null;
   connection: ConnectionForm;
   hostDialog: HostDialogState;
 
@@ -76,6 +84,7 @@ interface AppState {
   mkdir: (name: string) => Promise<void>;
 
   refreshMetrics: () => Promise<void>;
+  setTransfer: (t: TransferState | null) => void;
   setConnection: (patch: Partial<ConnectionForm>) => void;
   syncConnectionFromActive: () => Promise<void>;
 
@@ -151,6 +160,7 @@ export const useStore = create<AppState>()((set, get) => ({
 
   metrics: null,
   latencyMs: 0,
+  transfer: null,
   connection: { host: "", port: 22, user: "", password: "" },
   hostDialog: { open: false },
 
@@ -364,6 +374,8 @@ export const useStore = create<AppState>()((set, get) => ({
 
   setConnection: (patch) => set((s) => ({ connection: { ...s.connection, ...patch } })),
 
+  setTransfer: (t) => set({ transfer: t }),
+
   syncConnectionFromActive: async () => {
     const { activeId } = get();
     if (!activeId) return;
@@ -393,6 +405,9 @@ export const useStore = create<AppState>()((set, get) => ({
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("ssh-link-theme", theme);
     set({ settings: saved, theme });
+    // Selecting a data folder may auto-import hosts from an older release.
+    const hosts = await api.listHosts();
+    set({ hosts });
   },
 
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab ?? "storage" }),

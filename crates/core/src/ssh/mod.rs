@@ -15,7 +15,9 @@ use russh::keys::{self, agent, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{ChannelMsg, Disconnect};
 use russh_sftp::client::SftpSession;
 
-use crate::models::{AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, SessionStatus};
+use crate::models::{
+    AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, NetIf, ProcInfo, SessionStatus,
+};
 use crate::session::SessionEvent;
 
 /// Shared, lazily-populated connection handle. `Handle` is `Send` but not
@@ -368,7 +370,7 @@ fn format_mode(mode: u32) -> String {
 // System metrics
 // ---------------------------------------------------------------------------
 
-const METRICS_SCRIPT: &str = r#"echo '@@CPU1@@'; grep '^cpu ' /proc/stat; echo '@@NET1@@'; cat /proc/net/dev; sleep 0.3; echo '@@CPU2@@'; grep '^cpu ' /proc/stat; echo '@@NET2@@'; cat /proc/net/dev; echo '@@MEM@@'; cat /proc/meminfo; echo '@@DF@@'; df -B1 -P 2>/dev/null; echo '@@UPTIME@@'; cat /proc/uptime; echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null; echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null"#;
+const METRICS_SCRIPT: &str = r#"echo '@@CPU1@@'; grep '^cpu ' /proc/stat; echo '@@NET1@@'; cat /proc/net/dev; sleep 0.3; echo '@@CPU2@@'; grep '^cpu ' /proc/stat; echo '@@NET2@@'; cat /proc/net/dev; echo '@@MEM@@'; cat /proc/meminfo; echo '@@DF@@'; df -B1 -P 2>/dev/null; echo '@@UPTIME@@'; cat /proc/uptime; echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null; echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null; echo '@@PS@@'; ps -eo pid,pcpu,pmem,comm --sort=-pcpu --no-headers 2>/dev/null | head -n 15"#;
 
 /// Collect a system metrics snapshot from the remote host.
 pub async fn collect_metrics(handle: &SharedHandle) -> Result<Metrics, String> {
@@ -508,14 +510,59 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
         };
     }
 
-    // Network delta
-    let net1 = secs.get("NET1").and_then(|s| parse_net(s));
-    let net2 = secs.get("NET2").and_then(|s| parse_net(s));
-    if let (Some(a), Some(b)) = (net1, net2) {
-        let rx = b.0.saturating_sub(a.0);
-        let tx = b.1.saturating_sub(a.1);
-        m.rx_rate = rx as f64 / 0.3;
-        m.tx_rate = tx as f64 / 0.3;
+    // Network delta (per interface + aggregate)
+    let net1 = secs
+        .get("NET1")
+        .map(|s| parse_net_map(s))
+        .unwrap_or_default();
+    let net2 = secs
+        .get("NET2")
+        .map(|s| parse_net_map(s))
+        .unwrap_or_default();
+    let mut total_rx = 0.0f64;
+    let mut total_tx = 0.0f64;
+    for (name, (rx2, tx2)) in &net2 {
+        let (rx1, tx1) = net1.get(name).copied().unwrap_or((*rx2, *tx2));
+        let rx_rate = rx2.saturating_sub(rx1) as f64 / 0.3;
+        let tx_rate = tx2.saturating_sub(tx1) as f64 / 0.3;
+        total_rx += rx_rate;
+        total_tx += tx_rate;
+        m.net.push(NetIf {
+            name: name.clone(),
+            rx_rate,
+            tx_rate,
+        });
+    }
+    m.net.sort_by(|a, b| {
+        (b.rx_rate + b.tx_rate)
+            .partial_cmp(&(a.rx_rate + a.tx_rate))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    m.rx_rate = total_rx;
+    m.tx_rate = total_tx;
+
+    // Processes
+    if let Some(ps) = secs.get("PS") {
+        for line in ps.lines() {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 4 {
+                continue;
+            }
+            let pid: u32 = fields[0].parse().unwrap_or(0);
+            let cpu: f32 = fields[1].parse().unwrap_or(0.0);
+            let mem: f32 = fields[2].parse().unwrap_or(0.0);
+            let name = fields[3..].join(" ");
+            if pid == 0 && name.is_empty() {
+                continue;
+            }
+            m.processes.push(ProcInfo {
+                pid,
+                name,
+                cpu,
+                mem,
+            });
+        }
+        m.processes.truncate(15);
     }
 
     // Disks
@@ -548,14 +595,15 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
     m
 }
 
-fn parse_net(text: &str) -> Option<(u64, u64)> {
-    let mut best: Option<(u64, u64)> = None;
+/// Parse `/proc/net/dev` into `iface -> (rx_bytes, tx_bytes)`, skipping loopback.
+fn parse_net_map(text: &str) -> HashMap<String, (u64, u64)> {
+    let mut map = HashMap::new();
     for line in text.lines() {
         let Some((iface, rest)) = line.split_once(':') else {
             continue;
         };
         let iface = iface.trim();
-        if iface == "lo" || iface.is_empty() {
+        if iface.is_empty() || iface == "lo" {
             continue;
         }
         let nums: Vec<u64> = rest
@@ -565,12 +613,9 @@ fn parse_net(text: &str) -> Option<(u64, u64)> {
         if nums.len() < 16 {
             continue;
         }
-        let (rx, tx) = (nums[0], nums[8]);
-        if best.map(|(brx, btx)| rx + tx > brx + btx).unwrap_or(true) {
-            best = Some((rx, tx));
-        }
+        map.insert(iface.to_string(), (nums[0], nums[8]));
     }
-    best
+    map
 }
 
 /// Test TCP reachability of an SSH host and read its banner (no auth).

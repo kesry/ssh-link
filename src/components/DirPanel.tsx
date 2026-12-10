@@ -21,14 +21,22 @@ export function DirPanel() {
     deleteEntry,
     renameEntry,
     mkdir,
+    setTransfer,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dirRef = useRef<HTMLInputElement>(null);
 
-  const entries = dirCache[currentPath] ?? [];
+  const all = dirCache[currentPath] ?? [];
+  const entries = showHidden ? all : all.filter((e) => !e.name.startsWith("."));
 
   useEffect(() => {
-    const close = () => setMenu(null);
+    const close = () => {
+      setMenu(null);
+      setMoreOpen(false);
+    };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, []);
@@ -40,22 +48,42 @@ export function DirPanel() {
     return idx <= 0 ? "/" : trimmed.slice(0, idx);
   })();
 
-  const joinPath = (name: string) => {
-    const base = currentPath.replace(/\/$/, "");
-    return `${base}/${name}`;
+  const joinPath = (name: string) => `${currentPath.replace(/\/$/, "")}/${name}`;
+
+  const ensureDirs = async (base: string, relDir: string) => {
+    if (!activeId || !relDir) return;
+    let cur = base;
+    for (const part of relDir.split("/").filter(Boolean)) {
+      cur = `${cur}/${part}`;
+      await api.sftpMkdir(activeId, cur).catch(() => undefined);
+    }
   };
 
-  const upload = async (files: FileList | null) => {
-    if (!activeId || !files) return;
-    for (const file of Array.from(files)) {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      let bin = "";
-      for (let i = 0; i < buf.length; i += 0x8000) {
-        bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const uploadEntries = async (files: File[], base: string, label: string) => {
+    if (!activeId || files.length === 0) return;
+    const total = files.length;
+    setTransfer({ active: true, label, done: 0, total });
+    try {
+      let done = 0;
+      for (const file of files) {
+        const rel =
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+        const relDir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+        if (relDir) await ensureDirs(base, relDir);
+        const buf = new Uint8Array(await file.arrayBuffer());
+        let bin = "";
+        for (let i = 0; i < buf.length; i += 0x8000) {
+          bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        }
+        await api.sftpWrite(activeId, `${base}/${rel}`, btoa(bin));
+        done += 1;
+        setTransfer({ active: true, label, done, total });
       }
-      await api.sftpWrite(activeId, joinPath(file.name), btoa(bin));
+      await refreshDir();
+    } finally {
+      setTransfer({ active: false, label, done: total, total });
+      window.setTimeout(() => setTransfer(null), 2500);
     }
-    await refreshDir();
   };
 
   const download = async (entry: FileEntry) => {
@@ -100,24 +128,102 @@ export function DirPanel() {
       <div className="panel-head">
         <span className="panel-title ellipsis">📁 {currentPath}</span>
         <span className="panel-actions">
-          <button className="icon-btn" title="上级" onClick={() => void navigate(parent)}>
-            ↑
+          <button
+            className="icon-btn"
+            title="上传文件"
+            onClick={() => fileRef.current?.click()}
+          >
+            ⬆
           </button>
           <button className="icon-btn" title="刷新" onClick={() => void refreshDir()}>
             ↻
           </button>
-          <button className="icon-btn" title="上传" onClick={() => fileRef.current?.click()}>
-            ⬆
-          </button>
-          <button className="icon-btn" title="新建目录" onClick={createDir}>
-            ＋
-          </button>
+          <span className="more-wrap">
+            <button
+              className="icon-btn"
+              title="更多"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMoreOpen((v) => !v);
+              }}
+            >
+              ⋯
+            </button>
+            {moreOpen && (
+              <div className="ctx-menu more-menu" onClick={(e) => e.stopPropagation()}>
+                <div
+                  className="ctx-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    fileRef.current?.click();
+                  }}
+                >
+                  上传文件
+                </div>
+                <div
+                  className="ctx-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    dirRef.current?.click();
+                  }}
+                >
+                  上传目录
+                </div>
+                <div
+                  className="ctx-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    createDir();
+                  }}
+                >
+                  新建目录
+                </div>
+                <div
+                  className="ctx-item"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void navigate(parent);
+                  }}
+                >
+                  上级目录
+                </div>
+                <div className="ctx-sep" />
+                <div
+                  className="ctx-item"
+                  onClick={() => {
+                    setShowHidden((v) => !v);
+                  }}
+                >
+                  <span>显示隐藏项目</span>
+                  <span className="ctx-check">{showHidden ? "✓" : ""}</span>
+                </div>
+              </div>
+            )}
+          </span>
           <input
             ref={fileRef}
             type="file"
             multiple
             style={{ display: "none" }}
-            onChange={(e) => void upload(e.target.files)}
+            onChange={(e) => {
+              const files = e.target.files ? Array.from(e.target.files) : [];
+              void uploadEntries(files, currentPath.replace(/\/$/, ""), "上传文件");
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={(el) => {
+              if (el) el.setAttribute("webkitdirectory", "");
+              (dirRef as { current: HTMLInputElement | null }).current = el;
+            }}
+            type="file"
+            multiple
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const files = e.target.files ? Array.from(e.target.files) : [];
+              void uploadEntries(files, currentPath.replace(/\/$/, ""), "上传目录");
+              e.target.value = "";
+            }}
           />
         </span>
       </div>
@@ -126,7 +232,6 @@ export function DirPanel() {
         className="dir-body"
         onContextMenu={(e) => {
           e.preventDefault();
-          // No session → no context menu.
           if (!activeId) return;
           setMenu({ x: e.clientX, y: e.clientY, entry: null });
         }}
@@ -139,6 +244,7 @@ export function DirPanel() {
             onContextMenu={(ev) => {
               ev.preventDefault();
               ev.stopPropagation();
+              if (!activeId) return;
               setMenu({ x: ev.clientX, y: ev.clientY, entry: e });
             }}
           >
@@ -149,13 +255,18 @@ export function DirPanel() {
           </div>
         ))}
         {entries.length === 0 && (
-          <div className="dir-empty">{loadingDir ? "加载中…" : activeId ? "空目录" : "等待连接…"}</div>
+          <div className="dir-empty">
+            {loadingDir ? "加载中…" : activeId ? "空目录" : "等待连接…"}
+          </div>
         )}
       </div>
 
       <div className="dir-foot">
         {entries.length} 项 · {entries.filter((e) => e.isDir).length} 目录 ·{" "}
         {entries.filter((e) => !e.isDir).length} 文件
+        {!showHidden && all.length !== entries.length && (
+          <span className="dir-hidden-hint"> · 已隐藏 {all.length - entries.length} 项</span>
+        )}
       </div>
 
       {menu && (
@@ -174,7 +285,8 @@ export function DirPanel() {
                 className="ctx-item"
                 onClick={() =>
                   menuAction(() => {
-                    if (window.confirm(`删除「${menu.entry!.name}」？`)) void deleteEntry(menu.entry!);
+                    if (window.confirm(`删除「${menu.entry!.name}」？`))
+                      void deleteEntry(menu.entry!);
                   })
                 }
               >
@@ -193,7 +305,10 @@ export function DirPanel() {
               </div>
               <div className="ctx-sep" />
               {!menu.entry.isDir && (
-                <div className="ctx-item" onClick={() => menuAction(() => void download(menu.entry!))}>
+                <div
+                  className="ctx-item"
+                  onClick={() => menuAction(() => void download(menu.entry!))}
+                >
                   下载<span className="ctx-key">F3</span>
                 </div>
               )}
@@ -210,7 +325,9 @@ export function DirPanel() {
               <div className="ctx-sep" />
               <div
                 className="ctx-item"
-                onClick={() => menuAction(() => void navigator.clipboard.writeText(menu.entry!.path))}
+                onClick={() =>
+                  menuAction(() => void navigator.clipboard.writeText(menu.entry!.path))
+                }
               >
                 复制路径
               </div>

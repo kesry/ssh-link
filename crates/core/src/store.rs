@@ -35,16 +35,24 @@ impl Store {
     }
 
     pub fn save_settings(&self, view: SettingsView) -> Result<SettingsView, StoreError> {
-        let mut guard = self.lock();
-        guard.apply_view(&view);
-        if guard.encryption_key.is_none() {
-            let key = crypto::generate_key().map_err(StoreError::Crypto)?;
-            guard.encryption_key = Some(STANDARD.encode(key));
+        {
+            let mut guard = self.lock();
+            guard.apply_view(&view);
+            if guard.encryption_key.is_none() {
+                let key = crypto::generate_key().map_err(StoreError::Crypto)?;
+                guard.encryption_key = Some(STANDARD.encode(key));
+            }
+            guard
+                .save(&self.settings_path)
+                .map_err(StoreError::Settings)?;
         }
-        guard
-            .save(&self.settings_path)
-            .map_err(StoreError::Settings)?;
-        Ok(guard.view())
+
+        // The user just picked a data folder: import any host data an older
+        // release left there (plaintext hosts.json or encrypted hosts.enc).
+        if let Some(dir) = self.data_dir() {
+            let _ = self.import_previous_dir(std::path::Path::new(&dir));
+        }
+        Ok(self.settings_view())
     }
 
     pub fn data_dir(&self) -> Option<String> {
@@ -66,15 +74,7 @@ impl Store {
             .encryption_key
             .clone()
             .ok_or(StoreError::NoKey)?;
-        let bytes = STANDARD
-            .decode(&b64)
-            .map_err(|e| StoreError::Crypto(e.to_string()))?;
-        if bytes.len() != 32 {
-            return Err(StoreError::Crypto("加密密钥长度不正确".to_string()));
-        }
-        let mut key = [0u8; 32];
-        key.copy_from_slice(&bytes);
-        Ok(key)
+        decode_key(&b64).ok_or_else(|| StoreError::Crypto("加密密钥无效".to_string()))
     }
 
     fn hosts_path(&self) -> Option<PathBuf> {
@@ -142,6 +142,127 @@ impl Store {
             }
         }
     }
+
+    /// Import hosts saved by an older, plaintext release (`hosts.json`).
+    ///
+    /// Runs once: skipped when encrypted data already exists. The legacy file
+    /// is renamed to `hosts.json.migrated` afterwards so it is never re-imported.
+    /// Returns the number of migrated hosts.
+    pub fn migrate_legacy_json(&self, legacy_path: &std::path::Path) -> Result<usize, StoreError> {
+        if !legacy_path.exists() {
+            return Ok(0);
+        }
+        if self.hosts_path().map(|p| p.exists()).unwrap_or(false) {
+            return Ok(0);
+        }
+        let raw = std::fs::read_to_string(legacy_path)?;
+        let mut hosts: Vec<HostConfig> = match serde_json::from_str(&raw) {
+            Ok(h) => h,
+            Err(_) => return Ok(0),
+        };
+        if hosts.is_empty() {
+            return Ok(0);
+        }
+        Store::normalize(&mut hosts);
+
+        // Encryption needs a data directory: default to the legacy file's folder.
+        if self.data_dir().is_none() {
+            if let Some(parent) = legacy_path.parent() {
+                self.set_data_dir(&parent.to_string_lossy())?;
+            }
+        }
+        self.save_hosts(&hosts)?;
+
+        let backup = legacy_path.with_extension("json.migrated");
+        let _ = std::fs::rename(legacy_path, backup);
+        Ok(hosts.len())
+    }
+
+    /// Scan `dir` for host data left by an older release and import it.
+    ///
+    /// Handles both the plaintext `hosts.json` (0.1.0) and the encrypted
+    /// `hosts.enc` (0.1.1+); for the latter the old `settings.json` in the same
+    /// folder is used to recover the decryption key when available.
+    /// Returns the number of imported hosts.
+    pub fn import_previous_dir(&self, dir: &std::path::Path) -> Result<usize, StoreError> {
+        if self.hosts_path().map(|p| p.exists()).unwrap_or(false) {
+            return Ok(0);
+        }
+
+        // The old settings may sit in this folder (it holds the key + data dir).
+        let mut keys: Vec<[u8; 32]> = Vec::new();
+        let mut extra_dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(raw) = std::fs::read_to_string(dir.join("settings.json")) {
+            if let Ok(s) = serde_json::from_str::<Settings>(&raw) {
+                if let Some(k) = s.encryption_key.as_deref().and_then(decode_key) {
+                    keys.push(k);
+                }
+                if let Some(d) = s.data_dir.filter(|d| !d.trim().is_empty()) {
+                    extra_dirs.push(PathBuf::from(d));
+                }
+            }
+        }
+        if let Ok(k) = self.key() {
+            keys.push(k);
+        }
+
+        let mut candidates = vec![dir.join("hosts.json"), dir.join("hosts.enc")];
+        for d in &extra_dirs {
+            candidates.push(d.join("hosts.json"));
+            candidates.push(d.join("hosts.enc"));
+        }
+
+        for path in candidates {
+            if !path.exists() {
+                continue;
+            }
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                if let Ok(n) = self.migrate_legacy_json(&path) {
+                    if n > 0 {
+                        return Ok(n);
+                    }
+                }
+                continue;
+            }
+            let Ok(data) = std::fs::read(&path) else {
+                continue;
+            };
+            for key in &keys {
+                let Ok(plain) = crypto::decrypt(key, &data) else {
+                    continue;
+                };
+                let Ok(mut hosts) = serde_json::from_slice::<Vec<HostConfig>>(&plain) else {
+                    continue;
+                };
+                if hosts.is_empty() {
+                    continue;
+                }
+                Store::normalize(&mut hosts);
+                let count = hosts.len();
+                self.save_hosts(&hosts)?;
+                return Ok(count);
+            }
+        }
+        Ok(0)
+    }
+
+    fn set_data_dir(&self, dir: &str) -> Result<(), StoreError> {
+        let mut guard = self.lock();
+        guard.data_dir = Some(dir.to_string());
+        guard
+            .save(&self.settings_path)
+            .map_err(StoreError::Settings)
+    }
+}
+
+fn decode_key(b64: &str) -> Option<[u8; 32]> {
+    let bytes = STANDARD.decode(b64).ok()?;
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&bytes);
+    Some(key)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -223,5 +344,39 @@ mod tests {
         let text = String::from_utf8_lossy(&raw);
         assert!(!text.contains("top-secret-host"));
         assert!(!text.contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn migrates_legacy_plaintext_hosts_from_data_dir() {
+        let dir = std::env::temp_dir().join(format!("ssh-link-mig-{}", uuid::Uuid::new_v4()));
+        let data_dir = dir.join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        // Plaintext hosts.json left behind by the 0.1.0 release.
+        let legacy = data_dir.join("hosts.json");
+        std::fs::write(
+            &legacy,
+            serde_json::to_string(&vec![host("legacy-host")]).unwrap(),
+        )
+        .unwrap();
+
+        let store = Store::new(&dir);
+        store
+            .save_settings(SettingsView {
+                data_dir: Some(data_dir.to_string_lossy().to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let loaded = store.load_hosts().unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].name, "legacy-host");
+        // Legacy file renamed so it is never imported twice.
+        assert!(!legacy.exists());
+
+        // Second start must not duplicate anything.
+        let store2 = Store::new(&dir);
+        let _ = store2.import_previous_dir(&data_dir);
+        assert_eq!(store2.load_hosts().unwrap().len(), 1);
     }
 }
