@@ -50,6 +50,14 @@ export default function App() {
     void init();
   }, [init]);
 
+  // Suppress the light, GTK-themed native webview menu everywhere; the app
+  // draws its own theme-aware context menus.
+  useEffect(() => {
+    const prevent = (e: MouseEvent) => e.preventDefault();
+    document.addEventListener("contextmenu", prevent);
+    return () => document.removeEventListener("contextmenu", prevent);
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
@@ -72,12 +80,27 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeId, refreshMetrics]);
 
+  // When the active session changes, sync the SFTP root + metrics.
   useEffect(() => {
     if (!activeId) return;
     void syncConnectionFromActive();
     void loadDir("/");
     void refreshDir();
   }, [activeId, syncConnectionFromActive, loadDir, refreshDir]);
+
+  const activeStatus = useMemo(
+    () => sessions.find((s) => s.id === activeId)?.status,
+    [sessions, activeId],
+  );
+
+  // Once the shell reports "connected", (re)load the directory and metrics:
+  // the SFTP subsystem may only become ready a moment later.
+  useEffect(() => {
+    if (activeStatus !== "connected") return;
+    void loadDir("/");
+    void refreshDir();
+    void refreshMetrics();
+  }, [activeStatus, loadDir, refreshDir, refreshMetrics]);
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeId) ?? null,
@@ -88,18 +111,18 @@ export default function App() {
     <div className="app">
       <TopBar />
       <div className="workspace">
-        <div className="panel left-panel" style={{ width: leftWidth }}>
-          <div className="hosts-section" style={{ height: hostsHeight }}>
+        <div className="left-col" style={{ width: leftWidth }}>
+          <div className="panel hosts-card" style={{ height: hostsHeight }}>
             <HostsPanel />
           </div>
           <Splitter
             orientation="horizontal"
             value={hostsHeight}
             min={90}
-            max={520}
+            max={560}
             onResize={setHostsHeight}
           />
-          <div className="dir-section">
+          <div className="panel dir-card">
             <DirPanel />
           </div>
         </div>
@@ -112,39 +135,42 @@ export default function App() {
           onResize={setLeftWidth}
         />
 
-        <div className="panel center-panel">
-          <TabBar
-            sessions={sessions}
-            activeId={activeId}
-            latencyMs={latencyMs}
-            onSelect={setActive}
-            onClose={(id) => void closeSession(id)}
-          />
-          <div className="terminal-area">
-            {activeSession ? (
-              <TerminalView session={activeSession} />
-            ) : (
-              <div className="empty-state">
-                <div className="empty-mark">⚡</div>
-                <h1>SSH LINK</h1>
-                <p>
-                  {settings.dataDir
-                    ? "在左侧主机列表双击连接，或点击 ＋ 新建连接。"
-                    : "请先点击右上角 ⚙ 设置数据保存位置，然后才能创建连接。"}
-                </p>
-              </div>
-            )}
+        <div className="center-col">
+          <div className="panel terminal-card">
+            <TabBar
+              sessions={sessions}
+              activeId={activeId}
+              latencyMs={latencyMs}
+              onSelect={setActive}
+              onClose={(id) => void closeSession(id)}
+            />
+            <div className="terminal-area">
+              {activeSession ? (
+                <TerminalView session={activeSession} />
+              ) : (
+                <div className="empty-state">
+                  <div className="empty-mark">⚡</div>
+                  <h1>SSH LINK</h1>
+                  <p>
+                    {settings.dataDir
+                      ? "在左侧主机列表双击连接，或点击 ＋ 新建连接。"
+                      : "请先点击右上角 ⚙ 设置数据保存位置，然后才能创建连接。"}
+                  </p>
+                </div>
+              )}
+            </div>
+            <CommandBar />
           </div>
-          <CommandBar />
+
           <Splitter
             orientation="horizontal"
             value={sendHeight}
-            min={100}
-            max={400}
+            min={110}
+            max={420}
             invert
             onResize={setSendHeight}
           />
-          <div className="send-section" style={{ height: sendHeight }}>
+          <div className="panel send-card" style={{ height: sendHeight }}>
             <SendPanel />
           </div>
         </div>

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
+
+const LINE_HEIGHT = 20;
 
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.replace(/[^0-9a-fA-F]/g, "");
@@ -11,149 +13,200 @@ function hexToBytes(hex: string): Uint8Array {
   return bytes;
 }
 
-/** Split payload into lines; each line gets a trailing newline if missing. */
-function toLines(payload: string, mode: "text" | "hex"): Uint8Array[] {
-  if (mode === "hex") {
-    const raw = hexToBytes(payload);
-    if (raw.length === 0) return [];
-    // hex mode sends one frame, still newline-terminated
-    const withNl = new Uint8Array(raw.length + 1);
-    withNl.set(raw);
-    withNl[raw.length] = 0x0a;
-    return [withNl];
-  }
-  return payload
-    .split(/\r?\n/)
-    .filter((line, idx, arr) => line.length > 0 || idx < arr.length - 1)
-    .map((line) => new TextEncoder().encode(line.endsWith("\r") ? line : `${line}\n`));
-}
+/** 0 = 未发送, 1 = 正在发送, 2 = 已发送 */
+type DotState = 0 | 1 | 2;
 
 export function SendPanel() {
   const activeId = useStore((s) => s.activeId);
   const [payload, setPayload] = useState("");
   const [mode, setMode] = useState<"text" | "hex">("text");
-  const [interval, setIntervalSec] = useState(1);
-  const [auto, setAuto] = useState(false);
-  const [progress, setProgress] = useState({ sent: 0, total: 0 });
+  const [intervalSec, setIntervalSec] = useState(1);
+  const [autoMode, setAutoMode] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [dots, setDots] = useState<DotState[]>([]);
 
-  const linesRef = useRef<Uint8Array[]>([]);
-  const indexRef = useRef(0);
+  const cursorRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const lines = useMemo(
+    () => (mode === "hex" ? [payload] : payload.split("\n")),
+    [payload, mode],
+  );
+  const total = lines.length;
 
   const stopAuto = () => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    setAuto(false);
+    setRunning(false);
   };
 
-  /** Send the next single line; returns false when everything was sent. */
-  const sendNextLine = (): boolean => {
-    if (!activeId) return false;
-    const lines = linesRef.current;
-    if (indexRef.current >= lines.length) return false;
-    void api.sessionWrite(activeId, lines[indexRef.current]);
-    indexRef.current += 1;
-    setProgress({ sent: indexRef.current, total: lines.length });
-    return indexRef.current < lines.length;
-  };
-
-  const startWith = () => {
-    const lines = toLines(payload, mode);
-    linesRef.current = lines;
-    indexRef.current = 0;
-    setProgress({ sent: 0, total: lines.length });
-    return lines.length > 0;
-  };
-
-  // One click = send exactly one line (newline auto-appended).
-  const sendOnce = () => {
-    if (!activeId) return;
-    if (indexRef.current === 0 || indexRef.current >= linesRef.current.length) {
-      if (!startWith()) return;
+  // Editing the payload / switching mode restarts the progress.
+  useEffect(() => {
+    cursorRef.current = 0;
+    setDots(new Array(total).fill(0) as DotState[]);
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
     }
-    if (!sendNextLine()) {
-      indexRef.current = 0;
-    }
-  };
-
-  // Auto send: send remaining lines one by one, then stop (no repeat).
-  const toggleAuto = () => {
-    if (auto) {
-      stopAuto();
-      return;
-    }
-    if (!activeId) return;
-    if (!startWith()) return;
-    setAuto(true);
-    timerRef.current = window.setInterval(() => {
-      if (!sendNextLine()) {
-        stopAuto();
-      }
-    }, Math.max(0.1, interval) * 1000);
-  };
+    setRunning(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payload, mode]);
 
   useEffect(() => () => stopAuto(), []);
   useEffect(() => {
     if (!activeId) stopAuto();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
 
-  const remaining = Math.max(0, progress.total - progress.sent);
+  const bytesFor = (i: number): Uint8Array => {
+    if (mode === "hex") {
+      const raw = hexToBytes(payload);
+      const out = new Uint8Array(raw.length + 1);
+      out.set(raw);
+      out[raw.length] = 0x0a;
+      return out;
+    }
+    const line = lines[i] ?? "";
+    return new TextEncoder().encode(line.endsWith("\r") ? line : `${line}\n`);
+  };
+
+  const sendLine = (i: number): void => {
+    if (!activeId || i < 0 || i >= total) return;
+    setDots((prev) => prev.map((_, j) => (j < i ? 2 : j === i ? 1 : 0)) as DotState[]);
+    void api.sessionWrite(activeId, bytesFor(i));
+  };
+
+  const sendOne = () => {
+    if (!activeId) return;
+    let i = cursorRef.current;
+    if (i >= total) i = 0;
+    sendLine(i);
+    cursorRef.current = i + 1;
+  };
+
+  const startAuto = () => {
+    if (!activeId) return;
+    cursorRef.current = 0;
+    setRunning(true);
+    setDots(new Array(total).fill(0) as DotState[]);
+    const tick = () => {
+      const i = cursorRef.current;
+      if (i >= total) {
+        if (timerRef.current !== null) {
+          window.clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        setRunning(false);
+        return;
+      }
+      sendLine(i);
+      cursorRef.current = i + 1;
+    };
+    tick();
+    timerRef.current = window.setInterval(tick, Math.max(0.1, intervalSec) * 1000);
+  };
+
+  const onSend = () => {
+    if (!activeId) return;
+    if (!autoMode) {
+      sendOne();
+      return;
+    }
+    if (running) stopAuto();
+    else startAuto();
+  };
+
+  const syncScroll = () => {
+    if (gutterRef.current && textareaRef.current) {
+      gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+  };
+
+  const sentCount = dots.filter((d) => d === 2).length;
 
   return (
     <div className="send-panel">
       <div className="send-head">
-        <span className="send-title">发送</span>
-        <div className="send-options">
-          <div className="segmented small">
-            <button className={mode === "text" ? "active" : ""} onClick={() => setMode("text")}>
-              文本
-            </button>
-            <button className={mode === "hex" ? "active" : ""} onClick={() => setMode("hex")}>
-              Hex
-            </button>
-          </div>
-          <label className="send-opt">
-            间隔
-            <input
-              type="number"
-              min={0.1}
-              step={0.1}
-              value={interval}
-              onChange={(e) => setIntervalSec(Number(e.target.value) || 1)}
-            />
-            <span>s</span>
-          </label>
-          <span className="send-target">
-            目标：当前会话
-            {progress.total > 0 && ` · ${progress.sent}/${progress.total} 行，剩 ${remaining}`}
-          </span>
-          <button className="btn primary" disabled={!activeId} onClick={sendOnce}>
-            发送
+        <div className="segmented small" role="radiogroup" aria-label="发送方式">
+          <button
+            role="radio"
+            aria-checked={!autoMode}
+            className={!autoMode ? "active" : ""}
+            onClick={() => {
+              stopAuto();
+              setAutoMode(false);
+            }}
+          >
+            手动
           </button>
           <button
-            className={`btn ${auto ? "danger-outline" : ""}`}
-            disabled={!activeId}
-            onClick={toggleAuto}
+            role="radio"
+            aria-checked={autoMode}
+            className={autoMode ? "active" : ""}
+            onClick={() => setAutoMode(true)}
           >
-            {auto ? "停止" : "自动发送"}
+            自动
           </button>
         </div>
+
+        <div className="segmented small">
+          <button className={mode === "text" ? "active" : ""} onClick={() => setMode("text")}>
+            文本
+          </button>
+          <button className={mode === "hex" ? "active" : ""} onClick={() => setMode("hex")}>
+            Hex
+          </button>
+        </div>
+
+        <label className="send-opt">
+          间隔
+          <input
+            type="number"
+            min={0.1}
+            step={0.1}
+            value={intervalSec}
+            onChange={(e) => setIntervalSec(Number(e.target.value) || 1)}
+          />
+          <span>s</span>
+        </label>
+
+        <button className="btn" disabled={!activeId} onClick={onSend}>
+          {autoMode && running ? "停止" : "发送"}
+        </button>
+
+        <span className="send-target">
+          目标：当前会话
+          {total > 0 && ` · ${sentCount}/${total} 行`}
+        </span>
       </div>
-      <textarea
-        className="send-input"
-        value={payload}
-        onChange={(e) => {
-          setPayload(e.target.value);
-          linesRef.current = [];
-          indexRef.current = 0;
-          setProgress({ sent: 0, total: 0 });
-          stopAuto();
-        }}
-        placeholder={"每行一条命令，发送时自动补回车。\n例如：\nls -l /dev | grep net\ndf -h"}
-        spellCheck={false}
-      />
+
+      <div className="send-editor">
+        <div className="send-gutter" ref={gutterRef} style={{ lineHeight: `${LINE_HEIGHT}px` }}>
+          {lines.map((_, i) => (
+            <div className="send-gutter-line" key={i} style={{ height: LINE_HEIGHT }}>
+              <span
+                className={`send-dot ${
+                  dots[i] === 1 ? "active" : dots[i] === 2 ? "done" : ""
+                }`}
+              />
+            </div>
+          ))}
+        </div>
+        <textarea
+          ref={textareaRef}
+          className="send-textarea"
+          wrap="off"
+          value={payload}
+          onChange={(e) => setPayload(e.target.value)}
+          onScroll={syncScroll}
+          placeholder={"每行一条命令，发送时自动补回车。\n例如：\nls -l /dev | grep net\ndf -h"}
+          spellCheck={false}
+        />
+      </div>
     </div>
   );
 }

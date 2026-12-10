@@ -1488,3 +1488,109 @@ body.resizing .splitter::after {
   border-radius: 3px;
   font-size: 11.5px;
 }
+
+/* ---------- Split columns (separate floating cards, 4:6 left) ---------- */
+.left-col {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.center-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hosts-card {
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dir-card {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-card {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.send-card {
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- Send editor with per-line dots ---------- */
+.send-editor {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  margin: 6px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.send-gutter {
+  width: 30px;
+  flex: none;
+  overflow: hidden;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.send-gutter-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.send-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  transition: background 0.15s, box-shadow 0.15s;
+}
+
+.send-dot.active {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+}
+
+.send-dot.done {
+  background: var(--green);
+}
+
+.send-textarea {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 10px;
+  font-family: "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: pre;
+  overflow: auto;
+}
+
+.send-target {
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}

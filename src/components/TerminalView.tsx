@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, onSessionData, onSessionStatus } from "../api";
 import type { SessionInfo } from "../types";
 import { useStore } from "../store";
@@ -63,11 +64,16 @@ export function clearTerminal(id: string) {
 export function copySelection(id: string) {
   const t = registry.get(id);
   const sel = t?.getSelection();
-  if (sel) void navigator.clipboard.writeText(sel);
+  if (sel) void writeText(sel).catch(() => undefined);
 }
 
 export function focusTerminal(id: string) {
   registry.get(id)?.focus();
+}
+
+interface MenuState {
+  x: number;
+  y: number;
 }
 
 export function TerminalView({ session }: { session: SessionInfo }) {
@@ -76,6 +82,39 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const theme = useStore((s) => s.theme);
   const settings = useStore((s) => s.settings);
   const termRef = useRef<Terminal | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+
+  useEffect(() => {
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, []);
+
+  const doCopy = () => {
+    const sel = termRef.current?.getSelection() ?? "";
+    if (sel) void writeText(sel).catch(() => undefined);
+    setMenu(null);
+  };
+
+  const doPaste = async () => {
+    try {
+      const text = await readText();
+      if (text) termRef.current?.paste(text);
+    } catch {
+      /* clipboard unavailable */
+    }
+    setMenu(null);
+  };
+
+  const doSelectAll = () => {
+    termRef.current?.selectAll();
+    setMenu(null);
+  };
+
+  const doClear = () => {
+    termRef.current?.clear();
+    setMenu(null);
+  };
 
   // Create the terminal once per session.
   useEffect(() => {
@@ -151,7 +190,13 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   }, [theme, settings.fontSize, settings.fontFamily]);
 
   return (
-    <div className={`terminal-pane ${theme === "light" ? "light" : "dark"}`}>
+    <div
+      className={`terminal-pane ${theme === "light" ? "light" : "dark"}`}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
       <div className="terminal" ref={containerRef} />
       {session.status === "connecting" && (
         <div className="terminal-overlay">
@@ -165,6 +210,27 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       {session.status === "error" && (
         <div className="terminal-overlay error">
           <span>⚠ {session.message || "连接失败"}</span>
+        </div>
+      )}
+      {menu && (
+        <div
+          className="ctx-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="ctx-item" onClick={doCopy}>
+            复制<span className="ctx-key">Ctrl+C</span>
+          </div>
+          <div className="ctx-item" onClick={() => void doPaste()}>
+            粘贴<span className="ctx-key">Ctrl+V</span>
+          </div>
+          <div className="ctx-sep" />
+          <div className="ctx-item" onClick={doSelectAll}>
+            全选<span className="ctx-key">Ctrl+A</span>
+          </div>
+          <div className="ctx-item" onClick={doClear}>
+            清屏<span className="ctx-key">Ctrl+L</span>
+          </div>
         </div>
       )}
     </div>

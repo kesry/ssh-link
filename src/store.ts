@@ -100,6 +100,34 @@ if (typeof document !== "undefined") {
   document.documentElement.setAttribute("data-theme", savedTheme);
 }
 
+interface LayoutPrefs {
+  leftWidth: number;
+  rightWidth: number;
+  hostsHeight: number;
+  sendHeight: number;
+}
+
+function readLayout(): Partial<LayoutPrefs> {
+  try {
+    return JSON.parse(localStorage.getItem("ssh-link-layout") || "null") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLayout(p: LayoutPrefs) {
+  localStorage.setItem("ssh-link-layout", JSON.stringify(p));
+}
+
+const savedLayout = readLayout();
+// Default left splitter ratio is 4:6 (hosts : directory).
+const defaultHostsHeight =
+  typeof window !== "undefined"
+    ? Math.max(140, Math.round((window.innerHeight - 110) * 0.4))
+    : 220;
+const defaultSendHeight =
+  typeof window !== "undefined" ? Math.max(150, Math.round(window.innerHeight * 0.17)) : 170;
+
 export const useStore = create<AppState>()((set, get) => ({
   hosts: [],
   sessions: [],
@@ -127,10 +155,10 @@ export const useStore = create<AppState>()((set, get) => ({
   hostDialog: { open: false },
 
   theme: savedTheme,
-  leftWidth: 300,
-  rightWidth: 300,
-  hostsHeight: 220,
-  sendHeight: 170,
+  leftWidth: savedLayout.leftWidth ?? 300,
+  rightWidth: savedLayout.rightWidth ?? 300,
+  hostsHeight: savedLayout.hostsHeight ?? defaultHostsHeight,
+  sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
 
   init: async () => {
     const [settings, hosts, sessions] = await Promise.all([
@@ -256,12 +284,17 @@ export const useStore = create<AppState>()((set, get) => ({
   loadDir: async (path) => {
     const { activeId, dirCache } = get();
     if (!activeId || dirCache[path]) return;
-    try {
-      const entries = await api.sftpList(activeId, path);
-      set((s) => ({ dirCache: { ...s.dirCache, [path]: entries } }));
-    } catch {
-      set((s) => ({ dirCache: { ...s.dirCache, [path]: [] } }));
+    // The SFTP subsystem may not be ready right after the shell connects.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const entries = await api.sftpList(activeId, path);
+        set((s) => ({ dirCache: { ...s.dirCache, [path]: entries } }));
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 600));
+      }
     }
+    set((s) => ({ dirCache: { ...s.dirCache, [path]: [] } }));
   },
 
   toggleExpand: async (path) => {
@@ -280,8 +313,15 @@ export const useStore = create<AppState>()((set, get) => ({
     if (!activeId) return;
     set({ loadingDir: true });
     try {
-      const entries = await api.sftpList(activeId, currentPath);
-      set((s) => ({ dirCache: { ...s.dirCache, [currentPath]: entries } }));
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const entries = await api.sftpList(activeId, currentPath);
+          set((s) => ({ dirCache: { ...s.dirCache, [currentPath]: entries } }));
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 600));
+        }
+      }
     } finally {
       set({ loadingDir: false });
     }
@@ -366,11 +406,40 @@ export const useStore = create<AppState>()((set, get) => ({
   },
   toggleTheme: () => get().setTheme(get().theme === "dark" ? "light" : "dark"),
 
-  setLeftWidth: (w) => set({ leftWidth: Math.max(220, Math.min(600, w)) }),
-  setRightWidth: (w) => set({ rightWidth: Math.max(220, Math.min(600, w)) }),
-  setHostsHeight: (h) => set({ hostsHeight: Math.max(80, h) }),
-  setSendHeight: (h) => set({ sendHeight: Math.max(90, h) }),
+  setLeftWidth: (w) => {
+    const v = Math.max(220, Math.min(600, w));
+    set({ leftWidth: v });
+    persistLayout(get());
+  },
+  setRightWidth: (w) => {
+    const v = Math.max(220, Math.min(600, w));
+    set({ rightWidth: v });
+    persistLayout(get());
+  },
+  setHostsHeight: (h) => {
+    set({ hostsHeight: Math.max(90, h) });
+    persistLayout(get());
+  },
+  setSendHeight: (h) => {
+    set({ sendHeight: Math.max(100, h) });
+    persistLayout(get());
+  },
 
   openHostDialog: (host) => set({ hostDialog: { open: true, host } }),
   closeHostDialog: () => set({ hostDialog: { open: false } }),
 }));
+
+/** Persist the resizable-panel sizes so a restart keeps the user's layout. */
+function persistLayout(s: {
+  leftWidth: number;
+  rightWidth: number;
+  hostsHeight: number;
+  sendHeight: number;
+}) {
+  writeLayout({
+    leftWidth: s.leftWidth,
+    rightWidth: s.rightWidth,
+    hostsHeight: s.hostsHeight,
+    sendHeight: s.sendHeight,
+  });
+}

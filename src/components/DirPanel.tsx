@@ -126,6 +126,8 @@ export function DirPanel() {
         className="dir-body"
         onContextMenu={(e) => {
           e.preventDefault();
+          // No session → no context menu.
+          if (!activeId) return;
           setMenu({ x: e.clientX, y: e.clientY, entry: null });
         }}
       >
