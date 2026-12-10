@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 import { emptyHost, type AuthMethod, type HostConfig } from "../types";
+import { api } from "../api";
+
+const BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
 type FieldKey =
   | "name"
@@ -24,6 +27,7 @@ export function HostDialog({
   const [form, setForm] = useState<HostConfig>(emptyHost());
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [ports, setPorts] = useState<string[]>([]);
 
   useEffect(() => {
     if (host && host.id) setForm({ ...host });
@@ -31,6 +35,11 @@ export function HostDialog({
     setTouched({});
     setSubmitted(false);
   }, [host]);
+
+  // Auto-detect serial ports for the dropdown.
+  useEffect(() => {
+    void api.listSerialPorts().then(setPorts).catch(() => setPorts([]));
+  }, [form.kind]);
 
   const set = <K extends keyof HostConfig>(key: K, value: HostConfig[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -238,22 +247,35 @@ export function HostDialog({
                 <span>
                   串口设备 <em>*</em>
                 </span>
-                <input
-                  value={form.serialPort}
-                  onChange={(e) => set("serialPort", e.target.value)}
-                  onBlur={() => markTouched("serialPort")}
-                  placeholder="COM3 / /dev/ttyUSB0"
-                />
+                <div className="combo-input">
+                  <input
+                    value={form.serialPort}
+                    onChange={(e) => set("serialPort", e.target.value)}
+                    onBlur={() => markTouched("serialPort")}
+                    placeholder="COM3 / /dev/ttyUSB0"
+                    list="serial-port-list"
+                  />
+                  <datalist id="serial-port-list">
+                    {ports.map((p) => (
+                      <option key={p} value={p} />
+                    ))}
+                  </datalist>
+                </div>
                 {showError("serialPort") && <small className="field-error">请填写串口设备</small>}
               </label>
               <div className="field-row">
                 <label className="field">
                   <span>波特率</span>
                   <input
-                    type="number"
                     value={form.baudRate}
                     onChange={(e) => set("baudRate", Number(e.target.value) || 115200)}
+                    list="baud-list"
                   />
+                  <datalist id="baud-list">
+                    {BAUDS.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="field narrow">
                   <span>数据位</span>

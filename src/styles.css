@@ -1004,24 +1004,24 @@ body.resizing .splitter::after {
 .net-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   font-size: 12px;
 }
 
-.net-iface {
-  flex: 1;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-family: monospace;
+.net-row .net-select {
+  flex: 0 0 120px;
+  width: 120px;
+  min-width: 0;
 }
 
 .net-up {
   color: var(--green);
+  white-space: nowrap;
 }
 
 .net-down {
   color: #79c0ff;
+  white-space: nowrap;
 }
 
 .disks {
@@ -1655,7 +1655,8 @@ body.resizing .splitter::after {
 
 /* ---------- Network interface selector ---------- */
 .net-select {
-  flex: 1;
+  flex: 0 0 120px;
+  width: 120px;
   min-width: 0;
   padding: 5px 8px;
   border: 1px solid var(--border);
@@ -1664,6 +1665,45 @@ body.resizing .splitter::after {
   color: var(--text);
   font-size: 12px;
   outline: none;
+}
+
+/* ---------- Disk tree ---------- */
+.disk-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.disk-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.disk-group-name {
+  color: var(--text);
+  font-family: monospace;
+  font-weight: 600;
+}
+
+.disk-group-model {
+  color: var(--text-dim);
+  font-size: 11px;
+  flex: 1;
+}
+
+.disk-group-size {
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.combo-input input {
+  width: 100%;
 }
 
 /* ---------- Process table ---------- */

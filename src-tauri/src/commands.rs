@@ -192,3 +192,10 @@ pub async fn session_metrics(
 ) -> Result<Metrics, String> {
     manager.metrics(&id).await
 }
+
+#[tauri::command]
+pub fn list_serial_ports() -> Result<Vec<String>, String> {
+    let mut ports = serialport::available_ports().map_err(|e| e.to_string())?;
+    ports.sort_by(|a, b| a.port_name.cmp(&b.port_name));
+    Ok(ports.into_iter().map(|p| p.port_name).collect())
+}

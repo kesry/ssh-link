@@ -176,22 +176,57 @@ export function SystemPanel() {
           <span>💾 磁盘</span>
         </header>
         <div className="disks">
-          {m.disks.map((d) => (
-            <div className="disk" key={d.mount}>
-              <div className="disk-head">
-                <span className="disk-mount">{d.mount}</span>
-                <span className="disk-pct">{Math.round(d.percent)}%</span>
-              </div>
-              <Bar
-                percent={d.percent}
-                color={d.percent > 85 ? "var(--danger)" : "var(--green)"}
-              />
-              <div className="disk-sub">
-                {formatBytes(d.used)} / {formatBytes(d.total)}
-              </div>
-            </div>
-          ))}
-          {m.disks.length === 0 && <div className="disk-empty">—</div>}
+          {m.disksTree.length > 0
+            ? m.disksTree.map((disk) => (
+                <div className="disk-group" key={disk.name}>
+                  <div className="disk-group-head">
+                    <span className="disk-group-name" title={disk.name}>
+                      🖴 {disk.name}
+                    </span>
+                    {disk.model && <span className="disk-group-model ellipsis">{disk.model}</span>}
+                    <span className="disk-group-size">{formatBytes(disk.size)}</span>
+                  </div>
+                  {disk.parts.length === 0 && (
+                    <div className="disk-empty">未挂载分区</div>
+                  )}
+                  {disk.parts.map((p) => {
+                    const mount = p.mountpoint ?? p.name;
+                    return (
+                      <div className="disk" key={p.name}>
+                        <div className="disk-head">
+                          <span className="disk-mount">└ {mount}</span>
+                          <span className="disk-pct">{Math.round(p.percent)}%</span>
+                        </div>
+                        <Bar
+                          percent={p.percent}
+                          color={p.percent > 85 ? "var(--danger)" : "var(--green)"}
+                        />
+                        <div className="disk-sub">
+                          {formatBytes(p.used)} / {formatBytes(p.total)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            : m.disks.map((d) => (
+                <div className="disk" key={d.mount}>
+                  <div className="disk-head">
+                    <span className="disk-mount">{d.mount}</span>
+                    <span className="disk-pct">{Math.round(d.percent)}%</span>
+                  </div>
+                  <Bar
+                    percent={d.percent}
+                    color={d.percent > 85 ? "var(--danger)" : "var(--green)"}
+                  />
+                  <div className="disk-sub">
+                    {formatBytes(d.used)} / {formatBytes(d.total)}
+                  </div>
+                </div>
+              ))}
+          {m.disksTree.length === 0 && m.disks.length === 0 && (
+            <div className="disk-empty">—</div>
+          )}
         </div>
       </section>
     </aside>

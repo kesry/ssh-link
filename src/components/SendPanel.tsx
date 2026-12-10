@@ -80,12 +80,16 @@ export function SendPanel() {
     void api.sessionWrite(activeId, bytesFor(i));
   };
 
+  const markAllDone = () => setDots((prev) => prev.map(() => 2) as DotState[]);
+
   const sendOne = () => {
     if (!activeId) return;
     let i = cursorRef.current;
     if (i >= total) i = 0;
     sendLine(i);
     cursorRef.current = i + 1;
+    // When the last line was just sent, it is now complete.
+    if (cursorRef.current >= total) markAllDone();
   };
 
   const startAuto = () => {
@@ -96,6 +100,7 @@ export function SendPanel() {
     const tick = () => {
       const i = cursorRef.current;
       if (i >= total) {
+        markAllDone();
         if (timerRef.current !== null) {
           window.clearInterval(timerRef.current);
           timerRef.current = null;
@@ -105,6 +110,7 @@ export function SendPanel() {
       }
       sendLine(i);
       cursorRef.current = i + 1;
+      if (cursorRef.current >= total) markAllDone();
     };
     tick();
     timerRef.current = window.setInterval(tick, Math.max(0.1, intervalSec) * 1000);

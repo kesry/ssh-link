@@ -29,6 +29,11 @@ pub enum SessionEvent {
         status: SessionStatus,
         message: String,
     },
+    /// The remote shell reported its current working directory.
+    Cwd {
+        id: String,
+        cwd: String,
+    },
 }
 
 /// Cloneable handle to the session registry.

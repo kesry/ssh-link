@@ -42,6 +42,7 @@ export const api = {
     invoke<void>("sftp_rename", { id, from, to }),
   sftpMkdir: (id: string, path: string) => invoke<void>("sftp_mkdir", { id, path }),
   sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
+  listSerialPorts: () => invoke<string[]>("list_serial_ports"),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {
@@ -62,5 +63,11 @@ export function onSessionStatus(
   return listen<{ id: string; status: SessionStatus; message: string }>(
     "session:status",
     (e) => cb(e.payload.id, e.payload.status, e.payload.message),
+  );
+}
+
+export function onSessionCwd(cb: (id: string, cwd: string) => void): Promise<UnlistenFn> {
+  return listen<{ id: string; cwd: string }>("session:cwd", (e) =>
+    cb(e.payload.id, e.payload.cwd),
   );
 }

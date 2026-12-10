@@ -66,6 +66,21 @@ export interface ProcInfo {
   mem: number;
 }
 
+export interface DiskPart {
+  name: string;
+  mountpoint: string | null;
+  used: number;
+  total: number;
+  percent: number;
+}
+
+export interface PhysicalDisk {
+  name: string;
+  model: string;
+  size: number;
+  parts: DiskPart[];
+}
+
 export interface Metrics {
   hostname: string;
   os: string;
@@ -87,7 +102,9 @@ export interface Metrics {
   rxRate: number;
   txRate: number;
   processes: ProcInfo[];
+  cwd: string;
   disks: DiskInfo[];
+  disksTree: PhysicalDisk[];
 }
 
 export interface Settings {

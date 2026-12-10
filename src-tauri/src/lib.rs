@@ -58,6 +58,9 @@ pub fn run() {
                                 serde_json::json!({ "id": id, "status": status.as_str(), "message": message }),
                             );
                         }
+                        SessionEvent::Cwd { id, cwd } => {
+                            let _ = handle.emit("session:cwd", serde_json::json!({ "id": id, "cwd": cwd }));
+                        }
                     }
                 }
             });
@@ -87,6 +90,7 @@ pub fn run() {
             commands::sftp_rename,
             commands::sftp_mkdir,
             commands::session_metrics,
+            commands::list_serial_ports,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

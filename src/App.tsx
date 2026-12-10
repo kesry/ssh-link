@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { onSessionExit, onSessionStatus } from "./api";
+import { onSessionExit, onSessionStatus, onSessionCwd } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { HostsPanel } from "./components/HostsPanel";
@@ -38,6 +38,7 @@ export default function App() {
     syncConnectionFromActive,
     loadDir,
     refreshDir,
+    currentPath,
     upsertHost,
     closeHostDialog,
     setLeftWidth,
@@ -67,6 +68,11 @@ export default function App() {
     onSessionExit((id) => {
       if (!disposed) removeSession(id);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
+    // Follow `cd` in the terminal: keep the file browser in sync.
+    onSessionCwd((id, cwd) => {
+      if (disposed || id !== useStore.getState().activeId) return;
+      useStore.getState().navigate(cwd);
+    }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     return () => {
       disposed = true;
       unlisteners.forEach((fn) => fn());
@@ -80,12 +86,13 @@ export default function App() {
     return () => clearInterval(timer);
   }, [activeId, refreshMetrics]);
 
-  // When the active session changes, sync the SFTP root + metrics.
+  // When the active session changes, sync the SFTP directory + metrics.
   useEffect(() => {
     if (!activeId) return;
     void syncConnectionFromActive();
-    void loadDir("/");
+    void loadDir(currentPath || "/");
     void refreshDir();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, syncConnectionFromActive, loadDir, refreshDir]);
 
   const activeStatus = useMemo(
@@ -97,9 +104,10 @@ export default function App() {
   // the SFTP subsystem may only become ready a moment later.
   useEffect(() => {
     if (activeStatus !== "connected") return;
-    void loadDir("/");
+    void loadDir(currentPath || "/");
     void refreshDir();
     void refreshMetrics();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStatus, loadDir, refreshDir, refreshMetrics]);
 
   const activeSession = useMemo(

@@ -16,7 +16,8 @@ use russh::{ChannelMsg, Disconnect};
 use russh_sftp::client::SftpSession;
 
 use crate::models::{
-    AuthMethod, DiskInfo, FileEntry, HostConfig, Metrics, NetIf, ProcInfo, SessionStatus,
+    AuthMethod, DiskInfo, DiskPart, FileEntry, HostConfig, Metrics, NetIf, PhysicalDisk, ProcInfo,
+    SessionStatus,
 };
 use crate::session::SessionEvent;
 
@@ -79,6 +80,16 @@ pub async fn connect_and_shell(
         .request_shell(true)
         .await
         .map_err(|e| format!("failed to request shell: {e}"))?;
+
+    // Ask the shell to report its cwd after each prompt via OSC 7, so the file
+    // browser can follow `cd` in the terminal. Escaped for double-quoted sh.
+    let _ = channel
+        .data_bytes(
+            "PS1=\"$PS1\"; PROMPT_COMMAND='printf \"\\033]7;file://$(pwd)\\033\\\\\"'\n"
+                .as_bytes()
+                .to_vec(),
+        )
+        .await;
 
     let _ = events.send(SessionEvent::Status {
         id: session_id.to_string(),
@@ -182,11 +193,23 @@ pub async fn drive_shell(
     let mut resize_rx = resize_rx;
     let mut exit_code: Option<u32> = None;
 
+    // Buffer of terminal output used to detect the injected OSC-7 cwd sequence.
+    let mut carry = Vec::new();
+
     loop {
         tokio::select! {
             msg = read_half.wait() => match msg {
                 Some(ChannelMsg::Data { data }) => {
                     let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
+                    // scan for OSC 7 ; file://... BEL
+                    let mut buf = Vec::with_capacity(carry.len() + data.len());
+                    buf.extend_from_slice(&carry);
+                    buf.extend_from_slice(&data);
+                    if let Some(cwd) = extract_osc7_cwd(&buf) {
+                        let _ = events.send(SessionEvent::Cwd { id: session_id.clone(), cwd });
+                    }
+                    let keep = buf.len().min(64);
+                    carry = buf[buf.len() - keep..].to_vec();
                 }
                 Some(ChannelMsg::ExtendedData { data, .. }) => {
                     let _ = events.send(SessionEvent::Data { id: session_id.clone(), data: data.to_vec() });
@@ -370,7 +393,27 @@ fn format_mode(mode: u32) -> String {
 // System metrics
 // ---------------------------------------------------------------------------
 
-const METRICS_SCRIPT: &str = r#"echo '@@CPU1@@'; grep '^cpu ' /proc/stat; echo '@@NET1@@'; cat /proc/net/dev; sleep 0.3; echo '@@CPU2@@'; grep '^cpu ' /proc/stat; echo '@@NET2@@'; cat /proc/net/dev; echo '@@MEM@@'; cat /proc/meminfo; echo '@@DF@@'; df -B1 -P 2>/dev/null; echo '@@UPTIME@@'; cat /proc/uptime; echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null; echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null; echo '@@PS@@'; ps -eo pid,pcpu,pmem,comm --sort=-pcpu --no-headers 2>/dev/null | head -n 15"#;
+const METRICS_SCRIPT: &str = r#"
+echo '@@CPU1@@'; grep '^cpu ' /proc/stat
+echo '@@NET1@@'; cat /proc/net/dev
+echo '@@PROC1@@'; for d in /proc/[0-9]*/stat; do
+  [ -r "$d" ] && awk '{print $1, $14+$15}' "$d"
+done
+sleep 0.3
+echo '@@CPU2@@'; grep '^cpu ' /proc/stat
+echo '@@NET2@@'; cat /proc/net/dev
+echo '@@PROC2@@'; for d in /proc/[0-9]*/stat; do
+  [ -r "$d" ] && awk '{print $1, $14+$15}' "$d"
+done
+echo '@@PSMEM@@'; ps -eo pid,rss,comm --no-headers 2>/dev/null
+echo '@@MEM@@'; cat /proc/meminfo
+echo '@@DF@@'; df -B1 -P 2>/dev/null
+echo '@@LSBLK@@'; lsblk -b -P -o NAME,TYPE,SIZE,MODEL,MOUNTPOINT 2>/dev/null
+echo '@@UPTIME@@'; cat /proc/uptime
+echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null
+echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null
+echo '@@PWD@@'; pwd
+"#;
 
 /// Collect a system metrics snapshot from the remote host.
 pub async fn collect_metrics(handle: &SharedHandle) -> Result<Metrics, String> {
@@ -541,29 +584,45 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
     m.rx_rate = total_rx;
     m.tx_rate = total_tx;
 
-    // Processes
-    if let Some(ps) = secs.get("PS") {
-        for line in ps.lines() {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            if fields.len() < 4 {
-                continue;
-            }
-            let pid: u32 = fields[0].parse().unwrap_or(0);
-            let cpu: f32 = fields[1].parse().unwrap_or(0.0);
-            let mem: f32 = fields[2].parse().unwrap_or(0.0);
-            let name = fields[3..].join(" ");
-            if pid == 0 && name.is_empty() {
-                continue;
-            }
-            m.processes.push(ProcInfo {
-                pid,
-                name,
-                cpu,
-                mem,
-            });
-        }
-        m.processes.truncate(15);
+    // Processes (CPU from /proc/stat ticks across two samples)
+    let proc1 = parse_proc_ticks(secs.get("PROC1"));
+    let proc2 = parse_proc_ticks(secs.get("PROC2"));
+    let cpu1_total: u64 = secs
+        .get("CPU1")
+        .and_then(|s| parse_cpu(s))
+        .map(|a| a.iter().sum())
+        .unwrap_or(0);
+    let cpu2_total: u64 = secs
+        .get("CPU2")
+        .and_then(|s| parse_cpu(s))
+        .map(|a| a.iter().sum())
+        .unwrap_or(0);
+    let dt_total = cpu2_total.saturating_sub(cpu1_total) as f64;
+
+    let names = parse_proc_names(secs.get("PSMEM"));
+    let mut procs: Vec<ProcInfo> = Vec::new();
+    for (pid, t2) in &proc2 {
+        let t1 = proc1.get(pid).copied().unwrap_or(*t2);
+        let delta = t2.saturating_sub(t1) as f64;
+        let cpu = if dt_total > 0.0 {
+            (delta / dt_total * 100.0 * m.cpu_count as f64) as f32
+        } else {
+            0.0
+        };
+        procs.push(ProcInfo {
+            pid: *pid,
+            name: names.get(pid).cloned().unwrap_or_default(),
+            cpu,
+            mem: 0.0,
+        });
     }
+    procs.sort_by(|a, b| {
+        b.cpu
+            .partial_cmp(&a.cpu)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    procs.truncate(15);
+    m.processes = procs;
 
     // Disks
     if let Some(df) = secs.get("DF") {
@@ -589,10 +648,117 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
                 percent,
             });
         }
-        m.disks.truncate(8);
+        m.disks.truncate(16);
     }
 
+    // Physical disk tree from lsblk
+    m.disks_tree = parse_lsblk(secs.get("LSBLK"));
+
+    // Current working directory reported by the shell
+    m.cwd = secs
+        .get("PWD")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+
     m
+}
+
+/// Parse `/proc/[pid]/stat` samples into `pid -> (utime+stime)`.
+fn parse_proc_ticks(text: Option<&String>) -> HashMap<u32, u64> {
+    let mut map = HashMap::new();
+    let Some(text) = text else {
+        return map;
+    };
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 2 {
+            continue;
+        }
+        if let (Ok(pid), Ok(ticks)) = (f[0].parse::<u32>(), f[1].parse::<u64>()) {
+            map.insert(pid, ticks);
+        }
+    }
+    map
+}
+
+/// Parse `ps -eo pid,rss,comm` into `pid -> (name, rss_kb)`.
+fn parse_proc_names(text: Option<&String>) -> HashMap<u32, String> {
+    let mut map = HashMap::new();
+    let Some(text) = text else {
+        return map;
+    };
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() < 3 {
+            continue;
+        }
+        if let Ok(pid) = f[0].parse::<u32>() {
+            // comm is field 3 onward (no spaces in comm)
+            map.insert(pid, f[2..].join(" "));
+        }
+    }
+    map
+}
+
+/// Parse `lsblk -b -P` into physical disks (type=disk) with their partitions.
+fn parse_lsblk(text: Option<&String>) -> Vec<PhysicalDisk> {
+    let mut disks: Vec<PhysicalDisk> = Vec::new();
+    let mut parts: Vec<DiskPart> = Vec::new();
+    let Some(text) = text else {
+        return disks;
+    };
+
+    fn field(line: &str, key: &str) -> String {
+        for tok in line.split_whitespace() {
+            if let Some(v) = tok.strip_prefix(&format!("{key}=\"")) {
+                return v.trim_end_matches('"').to_string();
+            }
+        }
+        String::new()
+    }
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let name = field(line, "NAME");
+        let typ = field(line, "TYPE");
+        let size: u64 = field(line, "SIZE").parse().unwrap_or(0);
+        let model = field(line, "MODEL");
+        let mountpoint = field(line, "MOUNTPOINT");
+        if typ == "disk" {
+            disks.push(PhysicalDisk {
+                name: name.clone(),
+                model,
+                size,
+                parts: Vec::new(),
+            });
+        } else if typ == "part" || typ == "rom" {
+            parts.push(DiskPart {
+                name,
+                mountpoint: if mountpoint.is_empty() {
+                    None
+                } else {
+                    Some(mountpoint)
+                },
+                used: 0,
+                total: size,
+                percent: 0.0,
+            });
+        }
+    }
+
+    // Attach partitions to disks by name prefix (e.g. mmcblk0p1 -> mmcblk0).
+    for part in parts {
+        for disk in disks.iter_mut() {
+            if part.name != disk.name && part.name.starts_with(&disk.name) {
+                disk.parts.push(part.clone());
+                break;
+            }
+        }
+    }
+    disks
 }
 
 /// Parse `/proc/net/dev` into `iface -> (rx_bytes, tx_bytes)`, skipping loopback.
@@ -645,4 +811,39 @@ pub async fn test_connection(host: &HostConfig) -> Result<String, String> {
     } else {
         Ok(format!("TCP 连接成功（非 SSH 服务: {banner}）"))
     }
+}
+
+/// Extract the last `OSC 7 ; file://<path> BEL` sequence from terminal output.
+fn extract_osc7_cwd(buf: &[u8]) -> Option<String> {
+    let osc7 = b"\x1b]7;file://";
+    let bel = 0x07u8;
+    let mut last: Option<String> = None;
+    let mut idx = 0;
+    while let Some(pos) = find_subslice(&buf[idx..], osc7) {
+        let start = idx + pos + osc7.len();
+        if let Some(end_rel) = find_subslice(&buf[start..], &[bel]) {
+            let end = start + end_rel;
+            let raw = String::from_utf8_lossy(&buf[start..end]).into_owned();
+            let path = raw
+                .trim_end_matches('\\')
+                .replace("\\073", ";")
+                .replace("\\074", "<")
+                .replace("\\075", "=")
+                .replace("\\076", ">");
+            if !path.is_empty() {
+                last = Some(path);
+            }
+            idx = end + 1;
+        } else {
+            break;
+        }
+    }
+    last
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
 }

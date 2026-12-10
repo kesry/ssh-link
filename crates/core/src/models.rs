@@ -191,6 +191,27 @@ pub struct DiskInfo {
     pub percent: f32,
 }
 
+/// One partition / device node under a physical disk.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskPart {
+    pub name: String,
+    pub mountpoint: Option<String>,
+    pub used: u64,
+    pub total: u64,
+    pub percent: f32,
+}
+
+/// A physical disk and its partitions (tree view).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhysicalDisk {
+    pub name: String,
+    pub model: String,
+    pub size: u64,
+    pub parts: Vec<DiskPart>,
+}
+
 /// A snapshot of remote system metrics.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -220,7 +241,12 @@ pub struct Metrics {
     pub tx_rate: f64,
     /// Top processes by CPU usage.
     pub processes: Vec<ProcInfo>,
+    /// Current working directory reported by the shell (may be empty).
+    pub cwd: String,
+    /// Flat mount→usage list (legacy / df).
     pub disks: Vec<DiskInfo>,
+    /// Physical disks and their partitions.
+    pub disks_tree: Vec<PhysicalDisk>,
 }
 
 /// One network interface's current rates.
