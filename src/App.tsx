@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { onSessionExit, onSessionStatus, onSessionCwd } from "./api";
+import { onAdbDevices, onSessionExit, onSessionStatus, onSessionCwd } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { HostsPanel } from "./components/HostsPanel";
@@ -59,16 +59,27 @@ export default function App() {
     void init();
   }, [init]);
 
-  // Serial port + ADB device auto-scan: baseline once, then poll for new ones.
+  // Serial ports are polled locally; ADB devices are pushed by the backend
+  // watchdog (adb server socket) so no adb process is spawned repeatedly.
   useEffect(() => {
     void scanSerialPorts();
     void scanAdbDevices();
-    const t = setInterval(() => {
-      void scanSerialPorts();
-      void scanAdbDevices();
-    }, 4000);
+    const t = setInterval(() => void scanSerialPorts(), 4000);
     return () => clearInterval(t);
   }, [scanSerialPorts, scanAdbDevices]);
+
+  // ADB device table pushed by the core watcher.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void onAdbDevices((devices) => {
+      if (!disposed) void useStore.getState().applyAdbDevices(devices);
+    }).then((fn) => (disposed ? fn() : (unlisten = fn)));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   // Suppress the light, GTK-themed native webview menu everywhere; the app
   // draws its own theme-aware context menus.

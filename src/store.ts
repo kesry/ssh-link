@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api } from "./api";
 import { emptyHost } from "./types";
 import type {
+  AdbDevice,
   FileEntry,
   HostConfig,
   Metrics,
@@ -95,7 +96,6 @@ interface AppState {
   sendHeight: number;
   notices: string[];
   seenPorts: string[];
-  seenAdbSerials: string[];
 
   /** Bumped whenever a page is appended out-of-band (e.g. from a paste). */
   sendPagesVersion: number;
@@ -172,8 +172,10 @@ interface AppState {
   moveHostToGroup: (hostId: string, group: string) => Promise<void>;
   createGroup: (name: string) => Promise<void>;
   scanSerialPorts: () => Promise<void>;
-  /** Detect adb devices and auto-add them to the ADB group. */
+  /** Detect adb devices once (used on startup). */
   scanAdbDevices: () => Promise<void>;
+  /** Apply a pushed device list from the backend watcher. */
+  applyAdbDevices: (devices: AdbDevice[]) => Promise<void>;
   clearNotices: () => void;
 
   /** Show a themed modal; resolves with the user's answer. */
@@ -355,7 +357,6 @@ export const useStore = create<AppState>()((set, get) => ({
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
   notices: [],
   seenPorts: [],
-  seenAdbSerials: [],
   history: readHistory(),
   sendPagesVersion: 0,
   snippets: readSnippets(),
@@ -856,23 +857,28 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   scanAdbDevices: async () => {
+    const devices = await api.listAdbDevices().catch(() => [] as AdbDevice[]);
+    await get().applyAdbDevices(devices);
+  },
+
+  applyAdbDevices: async (devices) => {
     if (get().lock) return;
-    const { seenAdbSerials, hosts } = get();
-    const devices = await api.listAdbDevices().catch(() => []);
-    const usable = devices.filter((d) => d.state !== "offline");
-    const serials = usable.map((d) => d.serial);
-    const fresh = usable.filter((d) => !seenAdbSerials.includes(d.serial));
-    if (fresh.length === 0) {
-      if (serials.join() !== seenAdbSerials.join()) set({ seenAdbSerials: serials });
-      return;
-    }
-    const notices = fresh.map((d) => `检测到新 ADB 设备：${d.serial}${d.model ? `（${d.model}）` : ""}`);
-    set({ seenAdbSerials: serials, notices: [...get().notices, ...notices] });
+    const { hosts } = get();
+    const usable = (devices ?? []).filter((d) => d.state !== "offline");
+    const fresh = usable.filter(
+      (d) =>
+        !hosts.some(
+          (h) => h.kind === "adb" && (h.adbSerial === d.serial || h.serialPort === d.serial),
+        ),
+    );
+    if (fresh.length === 0) return;
+
+    const notices = fresh.map(
+      (d) => `检测到新 ADB 设备：${d.model ? `${d.model} (${d.serial})` : d.serial}`,
+    );
+    set({ notices: [...get().notices, ...notices] });
 
     for (const d of fresh) {
-      if (hosts.some((h) => h.kind === "adb" && (h.adbSerial === d.serial || h.serialPort === d.serial))) {
-        continue;
-      }
       const host: HostConfig = {
         ...emptyHost(),
         id: "",

@@ -68,6 +68,16 @@ pub fn run() {
                 }
             });
 
+            // ADB device bridge: the core watches the adb server socket and only
+            // pushes when the device table changes (no polling, no console).
+            let adb_handle = app.app_handle().clone();
+            let mut adb_rx = ssh_link_core::adb::watch_devices();
+            tauri::async_runtime::spawn(async move {
+                while let Some(devices) = adb_rx.recv().await {
+                    let _ = adb_handle.emit("adb:devices", &devices);
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
