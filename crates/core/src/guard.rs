@@ -26,13 +26,22 @@ pub struct CommandRisk {
 
 impl CommandRisk {
     fn safe() -> Self {
-        Self { level: Risk::Safe, reason: String::new() }
+        Self {
+            level: Risk::Safe,
+            reason: String::new(),
+        }
     }
     fn confirm(reason: impl Into<String>) -> Self {
-        Self { level: Risk::Confirm, reason: reason.into() }
+        Self {
+            level: Risk::Confirm,
+            reason: reason.into(),
+        }
     }
     fn block(reason: impl Into<String>) -> Self {
-        Self { level: Risk::Block, reason: reason.into() }
+        Self {
+            level: Risk::Block,
+            reason: reason.into(),
+        }
     }
 }
 
@@ -44,7 +53,9 @@ fn normalize(cmd: &str) -> String {
 
 /// Matches `rm -rf /` style commands that would wipe the filesystem root.
 fn rm_hits_root(cmd: &str) -> bool {
-    let Some(pos) = cmd.find("rm ") else { return false };
+    let Some(pos) = cmd.find("rm ") else {
+        return false;
+    };
     let rest = &cmd[pos..];
     // Must be a recursive+force removal in some form.
     let recursive = rest.contains("-rf")
@@ -57,9 +68,21 @@ fn rm_hits_root(cmd: &str) -> bool {
     // Look at the targets.
     rest.split_whitespace().skip(1).any(|tok| {
         let t = tok.trim_matches(|c| c == '"' || c == '\'');
-        t == "/" || t == "/*" || t == "//" || t == "/." || t == "/.."
-            || t == "/etc" || t == "/etc/" || t == "/usr" || t == "/var" || t == "/boot"
-            || t == "/home" || t == "/root" || t == "/opt" || t == "/lib" || t == "/bin"
+        t == "/"
+            || t == "/*"
+            || t == "//"
+            || t == "/."
+            || t == "/.."
+            || t == "/etc"
+            || t == "/etc/"
+            || t == "/usr"
+            || t == "/var"
+            || t == "/boot"
+            || t == "/home"
+            || t == "/root"
+            || t == "/opt"
+            || t == "/lib"
+            || t == "/bin"
     })
 }
 
@@ -83,7 +106,12 @@ pub fn analyze_command(cmd: &str) -> CommandRisk {
     if c.contains("wipefs") {
         return CommandRisk::block("命令会擦除磁盘分区表（wipefs），已拒绝执行");
     }
-    if c.contains("dd ") && (c.contains("of=/dev/sd") || c.contains("of=/dev/nvme") || c.contains("of=/dev/vd") || c.contains("of=/dev/hd")) {
+    if c.contains("dd ")
+        && (c.contains("of=/dev/sd")
+            || c.contains("of=/dev/nvme")
+            || c.contains("of=/dev/vd")
+            || c.contains("of=/dev/hd"))
+    {
         return CommandRisk::block("命令会直接覆写磁盘设备（dd of=/dev/…），已拒绝执行");
     }
     if c.contains("> /dev/sd") || c.contains("> /dev/nvme") || c.contains("> /dev/vd") {
@@ -91,7 +119,9 @@ pub fn analyze_command(cmd: &str) -> CommandRisk {
     }
 
     // --- needs explicit confirmation --------------------------------------
-    if c.contains("rm ") && (c.contains("-rf") || c.contains("-fr") || (c.contains("-r") && c.contains("-f"))) {
+    if c.contains("rm ")
+        && (c.contains("-rf") || c.contains("-fr") || (c.contains("-r") && c.contains("-f")))
+    {
         return CommandRisk::confirm("这是一个递归强制删除命令（rm -rf），删除后无法恢复");
     }
     if c.starts_with("rm ") || c.contains(" rm ") || c.contains("&& rm ") || c.contains("; rm ") {
@@ -100,7 +130,11 @@ pub fn analyze_command(cmd: &str) -> CommandRisk {
     if c.contains("dd ") {
         return CommandRisk::confirm("dd 会直接写入块设备/文件，操作不可撤销");
     }
-    if c.contains("shutdown") || c.contains("reboot") || c.contains("poweroff") || c.contains("halt") {
+    if c.contains("shutdown")
+        || c.contains("reboot")
+        || c.contains("poweroff")
+        || c.contains("halt")
+    {
         return CommandRisk::confirm("命令会关机或重启远程主机");
     }
     if c.contains("chmod -r 777") || c.contains("chmod 777 -r") {
@@ -115,7 +149,12 @@ pub fn analyze_command(cmd: &str) -> CommandRisk {
     if c.contains("truncate") {
         return CommandRisk::confirm("truncate 会截断文件内容，数据将丢失");
     }
-    if c.contains("mv /") && (c.contains(" /etc") || c.contains(" /usr") || c.contains(" /var") || c.contains(" /boot")) {
+    if c.contains("mv /")
+        && (c.contains(" /etc")
+            || c.contains(" /usr")
+            || c.contains(" /var")
+            || c.contains(" /boot"))
+    {
         return CommandRisk::confirm("命令会移动系统关键目录");
     }
     if c.contains("fdisk") || c.contains("parted") || c.contains("sgdisk") {
@@ -160,9 +199,20 @@ pub fn redact(text: &str) -> String {
 fn mask_line(line: &str, lower: &str) -> String {
     // key=value / key: value style secrets.
     const KEYS: [&str; 14] = [
-        "password", "passwd", "pwd", "secret", "token", "api_key", "apikey",
-        "access_key", "secret_key", "private_key", "passphrase", "credential",
-        "authorization", "cookie",
+        "password",
+        "passwd",
+        "pwd",
+        "secret",
+        "token",
+        "api_key",
+        "apikey",
+        "access_key",
+        "secret_key",
+        "private_key",
+        "passphrase",
+        "credential",
+        "authorization",
+        "cookie",
     ];
     for key in KEYS {
         if let Some(pos) = lower.find(key) {
@@ -238,7 +288,7 @@ mod tests {
         // Assembled from parts: no templating syntax may appear in source.
         let begin = ["-----BEGIN RSA ", "PRIVATE", " KEY-----"].concat();
         let end = ["-----END RSA ", "PRIVATE", " KEY-----"].concat();
-        let key = [begin, "\nAAAA\n", end].concat();
+        let key = [begin, "\nAAAA\n".to_string(), end].concat();
         let out = redact(&key);
         assert!(!out.contains("AAAA"));
         assert!(out.contains("已脱敏"));

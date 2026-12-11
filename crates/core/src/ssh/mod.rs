@@ -909,7 +909,11 @@ pub async fn exec_once(host: &HostConfig, command: &str) -> Result<String, Strin
     drop(channel);
 
     let output = exec_capture(&handle, command).await;
-    let _ = handle.lock().await.disconnect(Disconnect::ByApplication, "", "en").await;
+    let _ = handle
+        .lock()
+        .await
+        .disconnect(Disconnect::ByApplication, "", "en")
+        .await;
     output
 }
 

@@ -401,10 +401,7 @@ fn now_ms() -> i64 {
 
 /// Current MCP server state.
 #[tauri::command]
-pub fn mcp_status(
-    store: State<'_, Store>,
-    server: State<'_, crate::mcp::McpServer>,
-) -> McpStatus {
+pub fn mcp_status(store: State<'_, Store>, server: State<'_, crate::mcp::McpServer>) -> McpStatus {
     mcp_snapshot(&store, &server)
 }
 

@@ -136,7 +136,9 @@ async fn handle_conn(app: tauri::AppHandle, mut stream: TcpStream) -> Result<(),
         None => {
             // Notification: no response body required.
             let _ = stream
-                .write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .write_all(
+                    b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
                 .await;
             return Ok(());
         }
@@ -167,7 +169,10 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Dispatch one JSON-RPC message.
 async fn handle_rpc(app: &tauri::AppHandle, req: Value) -> Option<Value> {
     let id = req.get("id").cloned();
-    let method = req.get("method").and_then(Value::as_str).unwrap_or_default();
+    let method = req
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
 
     // Notifications carry no id and expect no answer.
     if id.is_none() {
@@ -175,9 +180,8 @@ async fn handle_rpc(app: &tauri::AppHandle, req: Value) -> Option<Value> {
     }
     let id = id.unwrap_or(Value::Null);
 
-    let reply = |result: Value| {
-        Some(json!({ "jsonrpc": "2.0", "id": id.clone(), "result": result }))
-    };
+    let reply =
+        |result: Value| Some(json!({ "jsonrpc": "2.0", "id": id.clone(), "result": result }));
     let fail = |code: i64, message: &str| {
         Some(json!({
             "jsonrpc": "2.0",
@@ -288,7 +292,10 @@ fn find_host(app: &tauri::AppHandle, key: &str) -> Result<HostConfig, String> {
 
 async fn call_tool(app: &tauri::AppHandle, req: &Value) -> Result<String, String> {
     let params = req.get("params").cloned().unwrap_or(Value::Null);
-    let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
 
     check_authorized(app)?;
@@ -317,12 +324,17 @@ async fn call_tool(app: &tauri::AppHandle, req: &Value) -> Result<String, String
                     })
                 })
                 .collect();
-            Ok(redact(&serde_json::to_string_pretty(&list).unwrap_or_default()))
+            Ok(redact(
+                &serde_json::to_string_pretty(&list).unwrap_or_default(),
+            ))
         }
         "run_command" => {
             let host = find_host(app, &arg_str("host")?)?;
             let command = arg_str("command")?;
-            let confirmed = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
+            let confirmed = args
+                .get("confirm")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
 
             let risk = analyze_command(&command);
             match risk.level {
