@@ -58,6 +58,11 @@ export function AppModal() {
       <div
         className="dialog prompt-dialog"
         onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // Keep Enter/Escape from reaching the editor behind the modal.
+          e.stopPropagation();
+          if (e.key === "Escape") close(req.kind === "prompt" ? null : false);
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={req.title}
@@ -91,7 +96,7 @@ export function AppModal() {
               <button className="btn ghost" onClick={() => close(req.kind === "prompt" ? null : false)}>
                 取消
               </button>
-              <button className="btn primary" onClick={submit}>
+              <button className="btn primary" autoFocus onClick={submit}>
                 确定
               </button>
             </>

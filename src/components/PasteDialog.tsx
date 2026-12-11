@@ -5,8 +5,8 @@ export interface PastePayload {
   text: string;
   /** Send the whole block at once (bracketed-paste aware). */
   onPaste: (text: string) => void;
-  /** Send the text line by line, each followed by Enter. */
-  onSendLines: (lines: string[]) => void;
+  /** Append the text to the bottom send panel as a new page. */
+  onNewPage: (text: string) => void;
   onClose: () => void;
 }
 
@@ -22,7 +22,7 @@ export function countLines(text: string): number {
  * Confirmation dialog shown before pasting multi-line text into a session,
  * mirroring the behaviour of mature terminal clients.
  */
-export function PasteDialog({ text, onPaste, onSendLines, onClose }: PastePayload) {
+export function PasteDialog({ text, onPaste, onNewPage, onClose }: PastePayload) {
   const [value, setValue] = useState(text);
   const [tabsToSpaces, setTabsToSpaces] = useState(false);
   const [tabWidth, setTabWidth] = useState(4);
@@ -51,14 +51,9 @@ export function PasteDialog({ text, onPaste, onSendLines, onClose }: PastePayloa
     onClose();
   };
 
-  const doSendLines = () => {
-    const raw = processed();
-    const list = raw
-      .replace(/\r\n/g, "\n")
-      .replace(/\r/g, "\n")
-      .split("\n")
-      .filter((l) => l.trim() !== "");
-    onSendLines(list);
+  /** Hand the text over to the send panel; the user decides how to send it. */
+  const doNewPage = () => {
+    onNewPage(processed());
     onClose();
   };
 
@@ -128,8 +123,8 @@ export function PasteDialog({ text, onPaste, onSendLines, onClose }: PastePayloa
           <button className="btn ghost" onClick={onClose}>
             取消
           </button>
-          <button className="btn" onClick={doSendLines}>
-            逐行发送
+          <button className="btn" onClick={doNewPage} title="把内容放到下方发送面板的新一页，由你决定怎么发">
+            新建发送页
           </button>
           <button className="btn primary" onClick={doPaste}>
             粘贴

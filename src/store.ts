@@ -95,6 +95,11 @@ interface AppState {
   notices: string[];
   seenPorts: string[];
 
+  /** Bumped whenever a page is appended out-of-band (e.g. from a paste). */
+  sendPagesVersion: number;
+  /** Append a page to the bottom send panel. */
+  addSendPage: (name: string, content: string) => void;
+
   /** Command history (most recent first). */
   history: string[];
   /** Saved quick commands ("快捷"). */
@@ -347,6 +352,7 @@ export const useStore = create<AppState>()((set, get) => ({
   notices: [],
   seenPorts: [],
   history: readHistory(),
+  sendPagesVersion: 0,
   snippets: readSnippets(),
   modal: null,
   recording: { active: false, startedAt: 0, events: [] },
@@ -745,6 +751,25 @@ export const useStore = create<AppState>()((set, get) => ({
     persistAccent(get().theme, color);
     applyAccent(color);
     set({ accent: color });
+  },
+
+  addSendPage: (name, content) => {
+    const KEY = "ssh-link-send-pages";
+    let state: { pages: { id: string; name: string; content: string }[] } = { pages: [] };
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) state = JSON.parse(raw);
+      if (!Array.isArray(state.pages)) state.pages = [];
+    } catch {
+      state = { pages: [] };
+    }
+    state.pages.push({ id: crypto.randomUUID(), name, content });
+    try {
+      localStorage.setItem(KEY, JSON.stringify({ ...state, activeIndex: state.pages.length - 1 }));
+    } catch {
+      /* storage full — ignore */
+    }
+    set((st) => ({ sendPagesVersion: st.sendPagesVersion + 1 }));
   },
 
   addHistory: (cmd) => {

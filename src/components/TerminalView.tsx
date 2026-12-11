@@ -195,12 +195,6 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     action();
   };
 
-  /** Write raw bytes straight to the PTY (used by 逐行发送). */
-  const writeRaw = (text: string) => {
-    if (statusRef.current === "closed" || statusRef.current === "error") return;
-    void api.sessionWrite(idRef.current, new TextEncoder().encode(text));
-  };
-
   const doCopy = () => {
     const sel = termRef.current?.getSelection() || lastSelectionRef.current;
     if (sel) void copyText(sel);
@@ -503,10 +497,11 @@ export function TerminalView({ session }: { session: SessionInfo }) {
         <PasteDialog
           text={pasteText}
           onPaste={(text) => sendText(text)}
-          onSendLines={(lines) => {
-            lines.forEach((line, i) => {
-              window.setTimeout(() => writeRaw(line + "\r"), i * 60);
-            });
+          onNewPage={(text) => {
+            const first = text.split("\n").find((l) => l.trim() !== "") ?? "粘贴内容";
+            const name = first.trim().slice(0, 12) || "粘贴内容";
+            // Only stage it: the user picks how to send it from the panel.
+            useStore.getState().addSendPage(name, text);
           }}
           onClose={() => setPasteText(null)}
         />

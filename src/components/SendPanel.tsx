@@ -58,17 +58,29 @@ export function SendPanel() {
   const [activeIndex, setActiveIndex] = useState(() => loadPersisted()?.activeIndex ?? 0);
   const [mode, setMode] = useState<"text" | "hex">(() => loadPersisted()?.mode ?? "text");
   const [intervalSec, setIntervalSec] = useState(() => loadPersisted()?.intervalSec ?? 1);
+  const sendPagesVersion = useStore((st) => st.sendPagesVersion);
   const [autoMode, setAutoMode] = useState(false);
   const [running, setRunning] = useState(false);
   const [dots, setDots] = useState<DotState[]>([]);
 
   const cursorRef = useRef(0);
+  /** Commands the user already approved in this page (skip re-confirming). */
+  const approvedRef = useRef<Set<string>>(new Set());
   const timerRef = useRef<number | null>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const safeIndex = Math.min(activeIndex, pages.length - 1);
   const payload = pages[safeIndex]?.content ?? "";
+
+  // A page may be appended from elsewhere (e.g. multi-line paste); reload it.
+  useEffect(() => {
+    if (sendPagesVersion === 0) return;
+    const p = loadPersisted();
+    if (!p) return;
+    setPages(p.pages);
+    setActiveIndex(Math.max(0, p.pages.length - 1));
+  }, [sendPagesVersion]);
 
   // Persist pages / active tab / mode / interval.
   useEffect(() => {
@@ -80,7 +92,10 @@ export function SendPanel() {
     () =>
       mode === "hex"
         ? [payload]
-        : payload.split("\n").filter((l) => l.trim() !== ""),
+        : payload
+            .split("\n")
+            .map((l) => l.replace(/\r$/, ""))
+            .filter((l) => l.trim() !== ""),
     [payload, mode],
   );
   const total = lines.length;
@@ -93,8 +108,12 @@ export function SendPanel() {
     setRunning(false);
   };
 
-  // Editing the payload / switching page / mode restarts progress.
+  // Editing the command list / switching page / mode restarts progress.
+  // Keyed on the effective lines so whitespace-only edits keep the cursor.
+  const linesKey = useMemo(() => lines.join("\n"), [lines]);
+
   useEffect(() => {
+    approvedRef.current.clear();
     cursorRef.current = 0;
     setDots(new Array(total).fill(0) as DotState[]);
     if (timerRef.current !== null) {
@@ -103,7 +122,7 @@ export function SendPanel() {
     }
     setRunning(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payload, mode, safeIndex]);
+  }, [linesKey, mode, safeIndex]);
 
   useEffect(() => () => stopAuto(), []);
   useEffect(() => {
@@ -188,10 +207,12 @@ export function SendPanel() {
       void themedAlert("发送", "当前页面没有可发送的内容。");
       return;
     }
-    // Screen the batch before anything is written to the session.
+    // Screen only the commands we have not already approved in this page.
     void (async () => {
-      const outcome = await guardCommands(lines);
+      const pending = lines.filter((l) => !approvedRef.current.has(l));
+      const outcome = await guardCommands(pending);
       if (!outcome.proceed) return;
+      pending.forEach((l) => approvedRef.current.add(l));
       startSending();
     })();
   };
@@ -200,7 +221,7 @@ export function SendPanel() {
     if (!activeId) return;
     if (!autoMode) {
       // Manual mode: if the previous round fully completed, ask before re-sending.
-      const allDone = total > 0 && dots.every((d) => d === 2);
+      const allDone = total > 0 && dots.length === total && dots.every((d) => d === 2);
       if (allDone) {
         void themedConfirm(
           "重新发送",

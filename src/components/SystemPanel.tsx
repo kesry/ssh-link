@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
 import { Dropdown } from "./Dropdown";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
+import type { LsblkRow, Metrics } from "../types";
 
 function Gauge({ percent, color }: { percent: number; color: string }) {
   const p = Math.max(0, Math.min(100, percent || 0));
@@ -43,14 +45,115 @@ function Bar({ percent, color }: { percent: number; color: string }) {
   );
 }
 
+const COLLAPSE_KEY = "ssh-link-sys-collapsed";
+
+function readCollapsed(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(COLLAPSE_KEY) || "{}");
+    return v && typeof v === "object" ? (v as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Collapsible panel card. The collapsed flag is remembered per card so the
+ * system panel keeps the user's layout between sessions.
+ */
+function Card({
+  id,
+  title,
+  icon,
+  meta,
+  actions,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon?: IconName;
+  meta?: React.ReactNode;
+  actions?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState<boolean>(() => Boolean(readCollapsed()[id]));
+
+  const toggle = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      const map = readCollapsed();
+      map[id] = next;
+      localStorage.setItem(COLLAPSE_KEY, JSON.stringify(map));
+      return next;
+    });
+  };
+
+  return (
+    <section className={`card ${collapsed ? "collapsed" : ""}`}>
+      <header className="card-head">
+        <button className="card-toggle" onClick={toggle} title={collapsed ? "展开" : "折叠"}>
+          <Icon name={collapsed ? "chevron-right" : "chevron-down"} size={12} />
+          <span className="card-title">
+            {icon ? <Icon name={icon} size={13} /> : null} {title}
+          </span>
+        </button>
+        <span className="card-head-right">
+          {meta}
+          {actions}
+        </span>
+      </header>
+      {!collapsed && <div className="card-content">{children}</div>}
+    </section>
+  );
+}
+
+const PARTS_KEY = "ssh-link-disk-parts";
+
+function readPartOverrides(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(PARTS_KEY) || "{}");
+    return v && typeof v === "object" ? (v as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Partitions hidden by default: unmounted ones and loop devices. */
+function defaultVisible(r: LsblkRow): boolean {
+  if (!r.mountpoint) return false;
+  return !r.name.startsWith("loop");
+}
+
 export function SystemPanel() {
   const m = useStore((s) => s.metrics);
   const [netIface, setNetIface] = useState("");
+  const [overrides, setOverrides] = useState<Record<string, boolean>>(() => readPartOverrides());
+  const [partsOpen, setPartsOpen] = useExclusiveMenu("sys-parts");
 
   // Fall back to "全部" when the selected interface disappears.
   useEffect(() => {
     if (netIface && m && !m.net.some((n) => n.name === netIface)) setNetIface("");
   }, [m, netIface]);
+
+  const allRows: LsblkRow[] = useMemo(() => m?.lsblk ?? [], [m]);
+
+  const setOverride = (name: string, visible: boolean) => {
+    setOverrides((prev) => {
+      const next = { ...prev, [name]: visible };
+      localStorage.setItem(PARTS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const resetOverrides = () => {
+    setOverrides({});
+    localStorage.removeItem(PARTS_KEY);
+  };
+
+  /** Resolve whether a row should be rendered. */
+  const isVisible = (r: LsblkRow): boolean => {
+    const forced = overrides[r.name];
+    return forced === undefined ? defaultVisible(r) : forced;
+  };
 
   if (!m) {
     return (
@@ -63,27 +166,20 @@ export function SystemPanel() {
   const selected = netIface ? m.net.find((n) => n.name === netIface) : undefined;
   const rxRate = selected ? selected.rxRate : m.rxRate;
   const txRate = selected ? selected.txRate : m.txRate;
+  const hiddenCount = allRows.filter((r) => !isVisible(r)).length;
 
   return (
     <aside className="syspanel">
-      <section className="card">
-        <header className="card-head">
-          <span><Icon name="server" size={13} /> 系统</span>
-          <span className="card-meta">运行时长 {formatUptime(m.uptime)}</span>
-        </header>
+      <Card id="sys" title="系统" icon="server" meta={<span className="card-meta">运行时长 {formatUptime(m.uptime)}</span>}>
         <div className="kv-grid">
           <div><span>主机</span><b>{m.hostname || "—"}</b></div>
           <div><span>架构</span><b>{m.arch || "—"}</b></div>
           <div><span>系统</span><b className="ellipsis">{m.os || "—"}</b></div>
           <div><span>内核</span><b className="ellipsis">{m.kernel || "—"}</b></div>
         </div>
-      </section>
+      </Card>
 
-      <section className="card">
-        <header className="card-head">
-          <span><Icon name="chip" size={13} /> CPU</span>
-          <span className="card-meta">{m.cpuCount} 核</span>
-        </header>
+      <Card id="cpu" title="CPU" icon="chip" meta={<span className="card-meta">{m.cpuCount} 核</span>}>
         <div className="gauge-row">
           <Gauge percent={m.cpuPercent} color="var(--green)" />
           <div className="gauge-info">
@@ -97,12 +193,9 @@ export function SystemPanel() {
             </div>
           </div>
         </div>
-      </section>
+      </Card>
 
-      <section className="card">
-        <header className="card-head">
-          <span>▤ 内存</span>
-        </header>
+      <Card id="mem" title="内存" icon="memory">
         <div className="gauge-row">
           <Gauge percent={m.memPercent} color="var(--yellow)" />
           <div className="gauge-info">
@@ -123,12 +216,9 @@ export function SystemPanel() {
           </span>
         </div>
         <Bar percent={m.swapPercent} color="var(--accent)" />
-      </section>
+      </Card>
 
-      <section className="card">
-        <header className="card-head">
-          <span><Icon name="network" size={13} /> 网络</span>
-        </header>
+      <Card id="net" title="网络" icon="network">
         <div className="net-row">
           <Dropdown
             value={netIface}
@@ -141,13 +231,14 @@ export function SystemPanel() {
           <span className="net-up">↑ {formatRate(rxRate)}</span>
           <span className="net-down">↓ {formatRate(txRate)}</span>
         </div>
-      </section>
+      </Card>
 
-      <section className="card">
-        <header className="card-head">
-          <span>▦ 进程</span>
-          <span className="card-meta">{m.processes.length} 个</span>
-        </header>
+      <Card
+        id="proc"
+        title="进程"
+        icon="activity"
+        meta={<span className="card-meta">{m.processes.length} 个</span>}
+      >
         <div className="proc-table">
           <div className="proc-row proc-header">
             <span className="proc-pid">PID</span>
@@ -167,22 +258,72 @@ export function SystemPanel() {
           ))}
           {m.processes.length === 0 && <div className="proc-empty">—</div>}
         </div>
-      </section>
+      </Card>
 
-      <section className="card">
-        <header className="card-head">
-          <span><Icon name="disk" size={13} /> 磁盘</span>
-        </header>
-        <div className="disks">
-          {renderDisks(m)}
-        </div>
-      </section>
+      <Card
+        id="disk"
+        title="磁盘"
+        icon="disk"
+        meta={
+          allRows.length > 0 ? (
+            <span className="card-meta">{hiddenCount > 0 ? `${hiddenCount} 个分区已隐藏` : ""}</span>
+          ) : null
+        }
+        actions={
+          allRows.length > 0 ? (
+            <span className="card-action-wrap" data-menu="sys-parts">
+              <button
+                className="card-action"
+                title="分区显示/隐藏"
+                onClick={() => setPartsOpen(!partsOpen)}
+              >
+                <Icon name="more" size={12} />
+              </button>
+              {partsOpen && (
+                <div className="ctx-menu parts-menu" onClick={(e) => e.stopPropagation()}>
+                  <div className="parts-menu-head">分区显示</div>
+                  <div className="parts-menu-body">
+                    {allRows.map((r) => (
+                      <label className="parts-item" key={`${r.name}-${r.mountpoint ?? ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={isVisible(r)}
+                          onChange={(e) => setOverride(r.name, e.target.checked)}
+                        />
+                        <span className="parts-name ellipsis" title={r.name}>
+                          {r.name}
+                        </span>
+                        <span className="parts-mount ellipsis">{r.mountpoint ?? "未挂载"}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="parts-menu-foot">
+                    <button
+                      className="cmd-pop-link"
+                      onClick={() => {
+                        allRows.forEach((r) => setOverride(r.name, true));
+                      }}
+                    >
+                      全部显示
+                    </button>
+                    <button className="cmd-pop-link" onClick={resetOverrides}>
+                      恢复默认
+                    </button>
+                  </div>
+                </div>
+              )}
+            </span>
+          ) : null
+        }
+      >
+        <div className="disks">{renderDisks(m, isVisible)}</div>
+      </Card>
     </aside>
   );
 }
 
 /** Render physical disks (lsblk tree), each mounted line followed by df usage. */
-function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metrics"]>) {
+function renderDisks(m: Metrics, isVisible: (r: LsblkRow) => boolean) {
   const dfByMount = new Map(m.disks.map((d) => [d.mount, d]));
   const rows = m.lsblk.length > 0 ? m.lsblk : null;
 
@@ -204,11 +345,11 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
       b.some((r) => r.mountpoint === "/" || r.name === "root");
     blocks.sort((a, b) => (isRoot(a) ? -1 : isRoot(b) ? 1 : 0));
 
-    // Keep only mounted rows and their ancestors (drop unmounted partitions).
+    // Keep visible rows plus the ancestors needed to reach them.
     const visible = (block: typeof rows): typeof rows => {
       const keep = new Set<number>();
       block.forEach((r, i) => {
-        if (!r.mountpoint) return;
+        if (!isVisible(r)) return;
         keep.add(i);
         let target = r.depth - 1;
         for (let j = i - 1; j >= 0 && target >= 0; j--) {
@@ -242,14 +383,9 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
                 const df = r.mountpoint ? dfByMount.get(r.mountpoint) : undefined;
                 return (
                   <div className="lsblk-node" key={`${r.name}-${ri}`}>
-                    <div
-                      className="lsblk-line"
-                      style={{ paddingLeft: 6 + r.depth * 14 }}
-                    >
+                    <div className="lsblk-line" style={{ paddingLeft: 6 + r.depth * 14 }}>
                       <span className="lsblk-name">{r.name}</span>
-                      {r.mountpoint ? (
-                        <span className="lsblk-mount">{r.mountpoint}</span>
-                      ) : null}
+                      {r.mountpoint ? <span className="lsblk-mount">{r.mountpoint}</span> : null}
                     </div>
                     {df && (
                       <div className="disk" style={{ paddingLeft: 6 + r.depth * 14 }}>
@@ -278,32 +414,37 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
   // Fallback when lsblk isn't available: physical disks + parts.
   return (
     <>
-      {m.disksTree.map((disk) => (
-        <div className="disk-group" key={disk.name}>
-          <div className="disk-group-head">
-            <span className="disk-group-name" title={disk.name}>
-              <Icon name="disk" size={12} /> {disk.name}
-            </span>
-            {disk.model && <span className="disk-group-model ellipsis">{disk.model}</span>}
-            <span className="disk-group-size">{formatBytes(disk.size)}</span>
-          </div>
-          {disk.parts.filter((p) => p.mountpoint).map((p) => (
-            <div className="disk" key={p.name}>
-              <div className="disk-head">
-                <span className="disk-mount">└ {p.mountpoint}</span>
-                <span className="disk-pct">{Math.round(p.percent)}%</span>
-              </div>
-              <Bar percent={p.percent} color={p.percent > 85 ? "var(--danger)" : "var(--green)"} />
-              <div className="disk-sub">
-                {formatBytes(p.used)} / {formatBytes(p.total)}
-              </div>
+      {m.disksTree.map((disk) => {
+        const parts = disk.parts.filter((p) => p.mountpoint);
+        if (parts.length === 0) return null;
+        return (
+          <div className="disk-group" key={disk.name}>
+            <div className="disk-group-head">
+              <span className="disk-group-name" title={disk.name}>
+                <Icon name="disk" size={12} /> {disk.name}
+              </span>
+              {disk.model && <span className="disk-group-model ellipsis">{disk.model}</span>}
+              <span className="disk-group-size">{formatBytes(disk.size)}</span>
             </div>
-          ))}
-        </div>
-      ))}
-      {m.disksTree.length === 0 && m.disks.length === 0 && (
-        <div className="disk-empty">—</div>
-      )}
+            {parts.map((p) => (
+              <div className="disk" key={p.name}>
+                <div className="disk-head">
+                  <span className="disk-mount">└ {p.mountpoint}</span>
+                  <span className="disk-pct">{Math.round(p.percent)}%</span>
+                </div>
+                <Bar
+                  percent={p.percent}
+                  color={p.percent > 85 ? "var(--danger)" : "var(--green)"}
+                />
+                <div className="disk-sub">
+                  {formatBytes(p.used)} / {formatBytes(p.total)}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {m.disksTree.length === 0 && m.disks.length === 0 && <div className="disk-empty">—</div>}
     </>
   );
 }
