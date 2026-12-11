@@ -5,10 +5,13 @@ import { themedAlert } from "../dialog";
 import type { Settings } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
+import { Icon } from "./Icon";
 
 const AUTHOR = "kesry";
 const CONTACT = "2011939212@qq.com";
 const PROJECT_URL = "https://github.com/kesry/ssh-link";
+
+const ACCENTS = ["#2f81f7", "#3fb950", "#a371f7", "#f78166", "#d29922", "#39c5cf"];
 
 const FONT_PRESETS: Array<{ name: string; value: string }> = [
   { name: "JetBrains Mono", value: "'JetBrains Mono', Menlo, Consolas, monospace" },
@@ -23,6 +26,8 @@ const FONT_PRESETS: Array<{ name: string; value: string }> = [
 
 export function SettingsDialog() {
   const { settings, settingsTab, saveSettings, closeSettings } = useStore();
+  const accent = useStore((s) => s.accent);
+  const setAccent = useStore((s) => s.setAccent);
   const [form, setForm] = useState<Settings>(settings);
   const [tab, setTab] = useState<SettingsTab>(settingsTab);
   const [error, setError] = useState("");
@@ -97,9 +102,7 @@ export function SettingsDialog() {
       <div className="dialog settings-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-header">
           <h2>设置</h2>
-          <button className="icon-btn" onClick={closeSettings}>
-            ×
-          </button>
+          <button className="icon-btn" onClick={closeSettings} title="关闭"><Icon name="close" size={12} /></button>
         </header>
 
         <div className="settings-body">
@@ -108,16 +111,16 @@ export function SettingsDialog() {
               className={tab === "storage" ? "active" : ""}
               onClick={() => setTab("storage")}
             >
-              📁 存储
+              <Icon name="folder" size={13} /> 存储
             </button>
             <button className={tab === "general" ? "active" : ""} onClick={() => setTab("general")}>
-              🎨 通用
+              <Icon name="sun" size={13} /> 通用
             </button>
             <button className={tab === "host" ? "active" : ""} onClick={() => setTab("host")}>
-              🖥 主机
+              <Icon name="server" size={13} /> 主机
             </button>
             <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}>
-              ℹ 关于
+              <Icon name="info" size={13} /> 关于
             </button>
           </nav>
 
@@ -164,6 +167,32 @@ export function SettingsDialog() {
                       亮色
                     </button>
                   </div>
+                </div>
+
+                <div className="field">
+                  <span>主题强调色</span>
+                  <div className="accent-row">
+                    {ACCENTS.map((c) => (
+                      <button
+                        key={c}
+                        className={`accent-dot ${accent.toLowerCase() === c.toLowerCase() ? "active" : ""}`}
+                        style={{ background: c }}
+                        title={c}
+                        onClick={() => setAccent(c)}
+                      />
+                    ))}
+                    <label className="accent-custom" title="自定义颜色">
+                      <input
+                        type="color"
+                        value={accent}
+                        onChange={(e) => setAccent(e.target.value)}
+                      />
+                      <span>自定义</span>
+                    </label>
+                  </div>
+                  <small className="field-hint">
+                    该颜色会应用到按钮、高亮、选中状态等全局强调元素。
+                  </small>
                 </div>
 
                 <div className="field">
@@ -214,7 +243,7 @@ export function SettingsDialog() {
 
             {tab === "about" && (
               <div className="about-panel">
-                <div className="about-logo">⚡ SSH LINK</div>
+                <div className="about-logo"><Icon name="bolt" size={16} /> SSH LINK</div>
                 <div className="about-row">
                   <span>当前版本</span>
                   <b>v{version || "—"}</b>

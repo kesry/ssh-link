@@ -1,6 +1,6 @@
 {
   "name": "ssh-link",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Cross-platform SSH connection manager and terminal",
   "type": "module",
   "private": true,
@@ -12,9 +12,10 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",
-    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^5.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

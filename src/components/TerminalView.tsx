@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import "@xterm/xterm/css/xterm.css";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, onSessionData, onSessionStatus } from "../api";
 import type { SessionInfo } from "../types";
 import { useStore } from "../store";
+import { Icon } from "./Icon";
 
 const darkTheme = {
   background: "#0d1117",
@@ -56,6 +58,7 @@ const lightTheme = {
 };
 
 const registry = new Map<string, Terminal>();
+const searchRegistry = new Map<string, SearchAddon>();
 
 /** Copy the terminal selection to the clipboard (plugin, then web fallback). */
 function copyFrom(term: Terminal | null) {
@@ -110,12 +113,41 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const settings = useStore((s) => s.settings);
   const termRef = useRef<Terminal | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const searchOpen = useStore((s) => s.searchOpen);
+  const [query, setQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
 
   useEffect(() => {
     const close = () => setMenu(null);
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, []);
+
+  // Focus the floating search box when it opens.
+  useEffect(() => {
+    if (searchOpen) requestAnimationFrame(() => searchInputRef.current?.focus());
+  }, [searchOpen]);
+
+  // Run the search whenever the query changes.
+  useEffect(() => {
+    const searchAddon = searchRegistry.get(sessionId);
+    if (!searchAddon) return;
+    if (!query) {
+      searchAddon.clearDecorations();
+      return;
+    }
+    searchAddon.findNext(query, {
+      incremental: true,
+      caseSensitive: false,
+      decorations: {
+        matchBackground: "rgba(210, 153, 34, 0.45)",
+        matchOverviewRuler: "#d29922",
+        activeMatchBackground: "#d29922",
+        activeMatchColorOverviewRuler: "#d29922",
+      },
+    });
+  }, [query, sessionId]);
 
   const doCopy = () => {
     copyFrom(termRef.current);
@@ -152,6 +184,9 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    const search = new SearchAddon();
+    term.loadAddon(search);
+    searchRegistry.set(sessionId, search);
     term.open(container);
 
     // Terminal copy/paste shortcuts: Ctrl+Shift+C/V, plus Ctrl+C when there is
@@ -184,8 +219,9 @@ export function TerminalView({ session }: { session: SessionInfo }) {
 
     let disposed = false;
     const dataSub = term.onData((data) => {
-      // Record user input before forwarding to the session.
-      useStore.getState().recordInput(data);
+      // NOTE: user input is deliberately NOT recorded separately — the remote
+      // PTY echoes it back as normal output, so recording both duplicated every
+      // keystroke during playback.
       api.sessionWrite(sessionId, new TextEncoder().encode(data));
     });
 
@@ -219,6 +255,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       ro.disconnect();
       unlisteners.forEach((fn) => fn());
       registry.delete(sessionId);
+      searchRegistry.delete(sessionId);
       termRef.current = null;
       term.dispose();
     };
@@ -243,6 +280,55 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       }}
     >
       <div className="terminal" ref={containerRef} />
+      {searchOpen && (
+        <div className="term-search">
+          <Icon name="search" size={12} />
+          <input
+            ref={searchInputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (e.shiftKey) searchRegistry.get(sessionId)?.findPrevious(query);
+                else searchRegistry.get(sessionId)?.findNext(query);
+              }
+              if (e.key === "Escape") {
+                useStore.getState().setSearchOpen(false);
+                setQuery("");
+                searchRegistry.get(sessionId)?.clearDecorations();
+              }
+            }}
+            placeholder="搜索会话内容…"
+            spellCheck={false}
+          />
+          <button
+            className="term-search-btn"
+            title="上一个"
+            onClick={() => searchRegistry.get(sessionId)?.findPrevious(query)}
+          >
+            ↑
+          </button>
+          <button
+            className="term-search-btn"
+            title="下一个"
+            onClick={() => searchRegistry.get(sessionId)?.findNext(query)}
+          >
+            ↓
+          </button>
+          <button
+            className="term-search-btn"
+            title="关闭"
+            onClick={() => {
+              useStore.getState().setSearchOpen(false);
+              setQuery("");
+              searchRegistry.get(sessionId)?.clearDecorations();
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
       {session.status === "connecting" && (
         <div className="terminal-overlay">
           <div className="spinner" />

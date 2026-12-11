@@ -10,6 +10,7 @@ import { TerminalView } from "./components/TerminalView";
 import { AppModal } from "./components/AppModal";
 import { RecordingPlayer } from "./components/RecordingPlayer";
 import { LockScreen } from "./components/LockScreen";
+import { Icon } from "./components/Icon";
 import { CommandBar } from "./components/CommandBar";
 import { SendPanel } from "./components/SendPanel";
 import { Splitter } from "./components/Splitter";
@@ -177,7 +178,7 @@ export default function App() {
               ))}
               {sessions.length === 0 && (
                 <div className="empty-state">
-                  <div className="empty-mark">⚡</div>
+                  <div className="empty-mark"><Icon name="bolt" size={38} /></div>
                   <h1>SSH LINK</h1>
                   <p>
                     {settings.dataDir

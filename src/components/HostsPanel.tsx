@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
 import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { HostConfig } from "../types";
+import { Icon } from "./Icon";
 
 interface MenuState {
   x: number;
@@ -139,11 +140,16 @@ export function HostsPanel() {
     }
   };
 
+  // Endpoint shown on hover: ip:port for SSH, device name for serial.
+  const endpointOf = (h: HostConfig) =>
+    h.kind === "serial" ? h.serialPort || "串口" : `${h.host}:${h.port}`;
+
   const renderHost = (h: HostConfig, depth: number) => (
     <div
       className={`tree-host ${ghost?.id === h.id ? "dragging" : ""}`}
       key={h.id}
       style={{ paddingLeft: 8 + depth * 14 }}
+      title={`${h.name}\n${endpointOf(h)}${h.username ? `\n${h.username}` : ""}`}
       onMouseDown={(e) => {
         if (e.button !== 0) return;
         dragRef.current = { id: h.id, startX: e.clientX, startY: e.clientY, moved: false };
@@ -164,7 +170,7 @@ export function HostsPanel() {
       }}
     >
       <span className={`host-dot ${connectedHostIds.has(h.id) ? "on" : ""}`} />
-      <span className="host-kind">{h.kind === "serial" ? "🔌" : "🖥"}</span>
+      <Icon name={h.kind === "serial" ? "plug" : "server"} size={12} className="host-kind" />
       <span className="tree-host-name">{h.name}</span>
     </div>
   );
@@ -172,7 +178,7 @@ export function HostsPanel() {
   return (
     <div className="hosts-panel">
       <div className="panel-head">
-        <span className="panel-title">🖥 主机</span>
+        <span className="panel-title"><Icon name="server" size={13} /> 主机</span>
         <button
           className="icon-btn"
           title={canConnect ? "新建连接" : "请先设置数据保存位置"}
@@ -184,7 +190,7 @@ export function HostsPanel() {
             openHostDialog();
           }}
         >
-          ＋
+          <Icon name="plus" size={13} />
         </button>
       </div>
       <div
@@ -220,7 +226,7 @@ export function HostsPanel() {
                     newFromGroup(section);
                   }}
                 >
-                  ＋
+                  <Icon name="plus" size={12} />
                 </button>
               </div>
               {!isCollapsed &&

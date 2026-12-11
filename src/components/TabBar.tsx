@@ -1,6 +1,7 @@
 import type { SessionInfo } from "../types";
 import { clearTerminal, copySelection } from "./TerminalView";
 import { useStore } from "../store";
+import { Icon } from "./Icon";
 
 const statusColor: Record<SessionInfo["status"], string> = {
   connecting: "#d29922",
@@ -58,6 +59,13 @@ export function TabBar({
             {latencyMs ? `${latencyMs}ms` : "—"}
           </span>
           <button
+            className="icon-btn tab-tool"
+            title="搜索会话内容"
+            onClick={() => useStore.getState().setSearchOpen(!useStore.getState().searchOpen)}
+          >
+            <Icon name="search" size={13} />
+          </button>
+          <button
             className={`record-btn ${recActive ? "on" : ""}`}
             title={recActive ? "停止录屏并保存" : "开始录屏"}
             onClick={() => {
@@ -69,13 +77,13 @@ export function TabBar({
               }
             }}
           >
-            {recActive ? "⏹ 录屏中" : "⏺ 录屏"}
+            {recActive ? "录屏中" : "录屏"}
           </button>
-          <button className="icon-btn" title="复制选中" onClick={() => copySelection(activeId)}>
-            复制
+          <button className="icon-btn tab-tool" title="复制选中" onClick={() => copySelection(activeId)}>
+            <Icon name="copy" size={13} />
           </button>
-          <button className="icon-btn" title="清屏" onClick={() => clearTerminal(activeId)}>
-            清屏
+          <button className="icon-btn tab-tool" title="清屏" onClick={() => clearTerminal(activeId)}>
+            <Icon name="clear" size={13} />
           </button>
         </div>
       )}

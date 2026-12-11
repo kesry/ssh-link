@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -92,9 +93,7 @@ export function RecordingPlayer() {
       >
         <header className="dialog-header">
           <h2>{playing ? `回放 · ${playing.info.name}` : "选择录屏"}</h2>
-          <button className="icon-btn" onClick={() => useStore.getState().closeRecordingPlayer()}>
-            ×
-          </button>
+          <button className="icon-btn" onClick={() => useStore.getState().closeRecordingPlayer()} title="关闭"><Icon name="close" size={12} /></button>
         </header>
 
         {!playing && (
@@ -114,7 +113,7 @@ export function RecordingPlayer() {
                     <span className="recording-meta">
                       {formatBytes(r.size)} · {formatDate(r.modified)}
                     </span>
-                    <span className="recording-play">▶</span>
+                    <span className="recording-play"><Icon name="play" size={12} /></span>
                   </button>
                 ))}
               </div>
@@ -188,7 +187,7 @@ function Player({ cast, dark }: { cast: string; dark: boolean }) {
       const elapsed = ((performance.now() - startRef.current) / 1000) * speed;
       while (idxRef.current < events.length && events[idxRef.current][0] <= elapsed) {
         const [, type, data] = events[idxRef.current];
-        term.write(type === "i" ? data : decodeOutput(data));
+        if (type === "o") term.write(decodeOutput(data));
         idxRef.current++;
       }
       setProgress(events.length ? idxRef.current / events.length : 0);
@@ -225,7 +224,7 @@ function Player({ cast, dark }: { cast: string; dark: boolean }) {
       const elapsed = ((performance.now() - startRef.current) / 1000) * speed;
       while (idxRef.current < events.length && events[idxRef.current][0] <= elapsed) {
         const [, type, data] = events[idxRef.current];
-        term.write(type === "i" ? data : decodeOutput(data));
+        if (type === "o") term.write(decodeOutput(data));
         idxRef.current++;
       }
       setProgress(events.length ? idxRef.current / events.length : 0);
@@ -244,7 +243,7 @@ function Player({ cast, dark }: { cast: string; dark: boolean }) {
       <div className="recording-stage" ref={hostRef} data-dark={dark} />
       <div className="recording-controls">
         <button className="btn ghost" onClick={restart}>
-          ↻ 重新播放
+          <Icon name="refresh" size={12} /> 重新播放
         </button>
         <span className="recording-status">{playing ? "播放中" : "已结束"}</span>
         <div className="recording-bar">

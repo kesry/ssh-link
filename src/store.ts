@@ -45,6 +45,13 @@ export interface ModalRequest {
   defaultValue?: string;
 }
 
+/** One saved quick command. */
+export interface Snippet {
+  id: string;
+  name: string;
+  command: string;
+}
+
 /** One recorded terminal event (asciicast v2). */
 export interface RecEvent {
   /** Seconds since recording start. */
@@ -79,12 +86,19 @@ interface AppState {
   hostDialog: HostDialogState;
 
   theme: Theme;
+  /** Global accent color (hex). Applied to CSS variables + persisted. */
+  accent: string;
   leftWidth: number;
   rightWidth: number;
   hostsHeight: number;
   sendHeight: number;
   notices: string[];
   seenPorts: string[];
+
+  /** Command history (most recent first). */
+  history: string[];
+  /** Saved quick commands ("快捷"). */
+  snippets: Snippet[];
 
   /** Current themed modal (prompt/confirm/alert). */
   modal: ModalRequest | null;
@@ -132,6 +146,11 @@ interface AppState {
 
   setTheme: (theme: Theme) => void;
   toggleTheme: () => void;
+  setAccent: (color: string) => void;
+  addHistory: (cmd: string) => void;
+  clearHistory: () => void;
+  saveSnippet: (snippet: Snippet) => void;
+  removeSnippet: (id: string) => void;
   setLeftWidth: (w: number) => void;
   setRightWidth: (w: number) => void;
   setHostsHeight: (h: number) => void;
@@ -152,13 +171,16 @@ interface AppState {
   startRecording: () => void;
   stopRecording: () => void;
   recordOutput: (b64: string) => void;
-  recordInput: (text: string) => void;
   saveRecording: () => Promise<string | null>;
 
   /** 主密码锁：null 表示已解锁/无需密码。 */
   lock: { kind: "unlock" } | { kind: "setup" } | null;
   unlock: (password: string) => Promise<boolean>;
   setMasterPassword: (password: string) => Promise<void>;
+
+  /** 终端内搜索框是否打开。 */
+  searchOpen: boolean;
+  setSearchOpen: (open: boolean) => void;
 
   /** 录屏回放选择器是否打开。 */
   recordingPlayerOpen: boolean;
@@ -169,6 +191,69 @@ interface AppState {
 const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
 if (typeof document !== "undefined") {
   document.documentElement.setAttribute("data-theme", savedTheme);
+}
+
+/** Default accent colors per theme. */
+const DEFAULT_ACCENT: Record<Theme, string> = {
+  dark: "#2f81f7",
+  light: "#0969da",
+};
+
+function savedAccent(theme: Theme): string {
+  const v = localStorage.getItem("ssh-link-accent");
+  if (v && /^#[0-9a-fA-F]{6}$/.test(v)) return v;
+  return DEFAULT_ACCENT[theme];
+}
+
+/** Apply the accent color to the theme CSS variables. */
+function applyAccent(color: string) {
+  const root = document.documentElement;
+  root.style.setProperty("--accent", color);
+  root.style.setProperty("--accent-soft", hexToRgba(color, 0.12));
+  root.style.setProperty("--accent-hover", lighten(color, 0.12));
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Lighten a hex color by `amount` (0..1). */
+function lighten(hex: string, amount: number): string {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const mix = (c: number) => Math.min(255, Math.round(c + (255 - c) * amount));
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
+}
+
+const ACCENT_KEY = "ssh-link-accent";
+const HISTORY_KEY = "ssh-link-history";
+const SNIPPET_KEY = "ssh-link-snippets";
+
+function readHistory(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function readSnippets(): Snippet[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(SNIPPET_KEY) || "[]");
+    if (!Array.isArray(v)) return [];
+    return v
+      .filter((s) => s && typeof s.id === "string" && typeof s.command === "string")
+      .map((s) => ({ id: s.id, name: String(s.name ?? ""), command: s.command }));
+  } catch {
+    return [];
+  }
 }
 
 interface LayoutPrefs {
@@ -231,22 +316,29 @@ export const useStore = create<AppState>()((set, get) => ({
   hostDialog: { open: false },
 
   theme: savedTheme,
+  accent: savedAccent(savedTheme),
   leftWidth: savedLayout.leftWidth ?? 300,
   rightWidth: savedLayout.rightWidth ?? 300,
   hostsHeight: savedLayout.hostsHeight ?? defaultHostsHeight,
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
   notices: [],
   seenPorts: [],
+  history: readHistory(),
+  snippets: readSnippets(),
   modal: null,
   recording: { active: false, startedAt: 0, events: [] },
   lock: null,
   recordingPlayerOpen: false,
+  searchOpen: false,
 
   init: async () => {
     const [settings, sessions] = await Promise.all([api.getSettings(), api.listSessions()]);
     const theme = (settings.theme as Theme) || "dark";
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("ssh-link-theme", theme);
+    const accent = savedAccent(theme);
+    applyAccent(accent);
+    set({ accent });
 
     // Master-password gate: hosts.enc can only be read once unlocked.
     const state = await api.passwordState().catch(() => ({
@@ -279,6 +371,8 @@ export const useStore = create<AppState>()((set, get) => ({
     const hosts = await api.listHosts().catch(() => []);
     set({ hosts, ready: true, lock: null });
   },
+
+  setSearchOpen: (open) => set({ searchOpen: open }),
 
   openRecordingPlayer: () => set({ recordingPlayerOpen: true }),
   closeRecordingPlayer: () => set({ recordingPlayerOpen: false }),
@@ -546,10 +640,47 @@ export const useStore = create<AppState>()((set, get) => ({
   setTheme: (theme) => {
     localStorage.setItem("ssh-link-theme", theme);
     document.documentElement.setAttribute("data-theme", theme);
-    set({ theme });
+    // Without a user-picked accent, each theme falls back to its own default.
+    const accent = savedAccent(theme);
+    applyAccent(accent);
+    set({ theme, accent });
     void get().saveSettings({ ...get().settings, theme });
   },
   toggleTheme: () => get().setTheme(get().theme === "dark" ? "light" : "dark"),
+
+  setAccent: (color) => {
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return;
+    localStorage.setItem(ACCENT_KEY, color);
+    applyAccent(color);
+    set({ accent: color });
+  },
+
+  addHistory: (cmd) => {
+    const v = cmd.trim();
+    if (!v) return;
+    const next = [v, ...get().history.filter((h) => h !== v)].slice(0, 200);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    set({ history: next });
+  },
+
+  clearHistory: () => {
+    localStorage.removeItem(HISTORY_KEY);
+    set({ history: [] });
+  },
+
+  saveSnippet: (snippet) => {
+    const list = get().snippets;
+    const idx = list.findIndex((s) => s.id === snippet.id);
+    const next = idx >= 0 ? list.map((s) => (s.id === snippet.id ? snippet : s)) : [...list, snippet];
+    localStorage.setItem(SNIPPET_KEY, JSON.stringify(next));
+    set({ snippets: next });
+  },
+
+  removeSnippet: (id) => {
+    const next = get().snippets.filter((s) => s.id !== id);
+    localStorage.setItem(SNIPPET_KEY, JSON.stringify(next));
+    set({ snippets: next });
+  },
 
   setLeftWidth: (w) => {
     const v = Math.max(220, Math.min(600, w));
@@ -674,21 +805,6 @@ export const useStore = create<AppState>()((set, get) => ({
       recording: {
         ...s.recording,
         events: [...s.recording.events, { time: t, type: "o", data: b64 }],
-      },
-    }));
-  },
-
-  recordInput: (text) => {
-    const r = get().recording;
-    if (!r.active) return;
-    const t = (Date.now() - r.startedAt) / 1000;
-    set((s) => ({
-      recording: {
-        ...s.recording,
-        events: [
-          ...s.recording.events,
-          { time: t, type: "i", data: text },
-        ],
       },
     }));
   },

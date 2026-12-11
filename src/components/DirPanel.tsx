@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { FileEntry } from "../types";
 import { formatBytes, formatDate } from "../format";
+import { Icon } from "./Icon";
 
 interface MenuState {
   x: number;
@@ -129,7 +130,7 @@ export function DirPanel() {
   return (
     <div className="dir-panel">
       <div className="panel-head">
-        <span className="panel-title ellipsis">📁 {currentPath}</span>
+        <span className="panel-title ellipsis"><Icon name="folder" size={13} /> {currentPath}</span>
         <span className="panel-actions">
           <button
             className="icon-btn"
@@ -140,17 +141,17 @@ export function DirPanel() {
               void refreshDir();
             }}
           >
-            ⇄
+            <Icon name="sync" size={13} />
           </button>
           <button
             className="icon-btn"
             title="上一级"
             onClick={() => void navigate(parent)}
           >
-            ↑
+            <Icon name="up" size={13} />
           </button>
           <button className="icon-btn" title="刷新" onClick={() => void refreshDir()}>
-            ↻
+            <Icon name="refresh" size={13} />
           </button>
           <span className="more-wrap">
             <button
@@ -161,7 +162,7 @@ export function DirPanel() {
                 setMoreOpen((v) => !v);
               }}
             >
-              ⋯
+              <Icon name="more" size={13} />
             </button>
             {moreOpen && (
               <div className="ctx-menu more-menu" onClick={(e) => e.stopPropagation()}>
@@ -262,7 +263,7 @@ export function DirPanel() {
               setMenu({ x: ev.clientX, y: ev.clientY, entry: e });
             }}
           >
-            <span className="dir-icon">{e.isDir ? "📁" : "📄"}</span>
+            <span className="dir-icon"><Icon name={e.isDir ? "folder" : "file"} size={12} /></span>
             <span className="dir-name">{e.name}</span>
             <span className="dir-size">{e.isDir ? "" : formatBytes(e.size)}</span>
             <span className="dir-date">{formatDate(e.modified)}</span>

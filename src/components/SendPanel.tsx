@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
 import { themedConfirm } from "../dialog";
+import { Icon } from "./Icon";
 
 const LINE_HEIGHT = 20;
 const STORAGE_KEY = "ssh-link-send-pages";
@@ -254,7 +255,7 @@ export function SendPanel() {
           <span>s</span>
         </label>
 
-        <button className="btn" disabled={!activeId} onClick={onSend}>
+        <button className="btn send-btn" disabled={!activeId} onClick={onSend}>
           {autoMode && running ? "停止" : "发送"}
         </button>
 
@@ -281,13 +282,13 @@ export function SendPanel() {
                   removePage(i);
                 }}
               >
-                ×
+                <Icon name="close" size={10} />
               </button>
             )}
           </div>
         ))}
         <button className="send-tab-add" title="新增页" onClick={addPage}>
-          ＋
+          <Icon name="plus" size={12} />
         </button>
         <button className="send-tab-clear" title="清空当前页" onClick={clearPage}>
           清空

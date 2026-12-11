@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Icon } from "./Icon";
 import { emptyHost, type AuthMethod, type HostConfig } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
@@ -96,9 +97,7 @@ export function HostDialog({
       <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-header">
           <h2>{form.id ? "编辑连接" : "新建连接"}</h2>
-          <button className="icon-btn" onClick={onClose}>
-            ×
-          </button>
+          <button className="icon-btn" onClick={onClose} title="关闭"><Icon name="close" size={12} /></button>
         </header>
 
         <div className="dialog-body">

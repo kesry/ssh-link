@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { useStore } from "../store";
 
 /**
@@ -47,9 +48,7 @@ export function AppModal() {
       >
         <header className="dialog-header">
           <h2>{req.title}</h2>
-          <button className="icon-btn" onClick={() => close(req.kind === "prompt" ? null : false)}>
-            ×
-          </button>
+          <button className="icon-btn" onClick={() => close(req.kind === "prompt" ? null : false)} title="关闭"><Icon name="close" size={12} /></button>
         </header>
 
         <div className="dialog-body prompt-body">

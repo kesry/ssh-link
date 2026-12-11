@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
 import { Dropdown } from "./Dropdown";
+import { Icon } from "./Icon";
 
 function Gauge({ percent, color }: { percent: number; color: string }) {
   const p = Math.max(0, Math.min(100, percent || 0));
@@ -67,7 +68,7 @@ export function SystemPanel() {
     <aside className="syspanel">
       <section className="card">
         <header className="card-head">
-          <span>🖥 系统</span>
+          <span><Icon name="server" size={13} /> 系统</span>
           <span className="card-meta">运行时长 {formatUptime(m.uptime)}</span>
         </header>
         <div className="kv-grid">
@@ -80,7 +81,7 @@ export function SystemPanel() {
 
       <section className="card">
         <header className="card-head">
-          <span>⚙ CPU</span>
+          <span><Icon name="chip" size={13} /> CPU</span>
           <span className="card-meta">{m.cpuCount} 核</span>
         </header>
         <div className="gauge-row">
@@ -126,7 +127,7 @@ export function SystemPanel() {
 
       <section className="card">
         <header className="card-head">
-          <span>🌐 网络</span>
+          <span><Icon name="network" size={13} /> 网络</span>
         </header>
         <div className="net-row">
           <Dropdown
@@ -170,7 +171,7 @@ export function SystemPanel() {
 
       <section className="card">
         <header className="card-head">
-          <span>💾 磁盘</span>
+          <span><Icon name="disk" size={13} /> 磁盘</span>
         </header>
         <div className="disks">
           {renderDisks(m)}
@@ -231,7 +232,7 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
             <div className="disk-group" key={headName}>
               <div className="disk-group-head">
                 <span className="disk-group-name" title={headName}>
-                  🖴 {headName}
+                  <Icon name="disk" size={12} /> {headName}
                 </span>
                 {head?.size ? (
                   <span className="disk-group-size">{formatBytes(head.size)}</span>
@@ -281,7 +282,7 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
         <div className="disk-group" key={disk.name}>
           <div className="disk-group-head">
             <span className="disk-group-name" title={disk.name}>
-              🖴 {disk.name}
+              <Icon name="disk" size={12} /> {disk.name}
             </span>
             {disk.model && <span className="disk-group-model ellipsis">{disk.model}</span>}
             <span className="disk-group-size">{formatBytes(disk.size)}</span>
