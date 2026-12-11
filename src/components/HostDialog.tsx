@@ -270,28 +270,30 @@ export function HostDialog({
             </>
           ) : (
             <>
-              <label className={`field ${showError("serialPort") ? "invalid" : ""}`}>
-                <span>
-                  串口设备 <em>*</em>
-                </span>
-                <div className="combo-input">
-                  <input
-                    value={form.serialPort}
-                    onChange={(e) => set("serialPort", e.target.value)}
-                    onBlur={() => markTouched("serialPort")}
-                    placeholder="COM3 / /dev/ttyUSB0"
-                  />
-                  {ports.length > 0 && (
-                    <Dropdown
-                      value={ports.includes(form.serialPort) ? form.serialPort : ""}
-                      onChange={(v) => set("serialPort", v)}
-                      placeholder="已检测"
-                      options={ports.map((p) => ({ value: p, label: p }))}
+              <div className="field-row">
+                <label className={`field ${showError("serialPort") ? "invalid" : ""}`}>
+                  <span>
+                    串口设备 <em>*</em>
+                  </span>
+                  <div className="combo-input">
+                    <input
+                      value={form.serialPort}
+                      onChange={(e) => set("serialPort", e.target.value)}
+                      onBlur={() => markTouched("serialPort")}
+                      placeholder="COM3 / /dev/ttyUSB0"
                     />
-                  )}
-                </div>
-                {showError("serialPort") && <small className="field-error">请填写串口设备</small>}
-              </label>
+                    {ports.length > 0 && (
+                      <Dropdown
+                        value={ports.includes(form.serialPort) ? form.serialPort : ""}
+                        onChange={(v) => set("serialPort", v)}
+                        placeholder="已检测"
+                        options={ports.map((p) => ({ value: p, label: p }))}
+                      />
+                    )}
+                  </div>
+                  {showError("serialPort") && <small className="field-error">请填写串口设备</small>}
+                </label>
+              </div>
               <div className="field-row">
                 <label className="field">
                   <span>波特率</span>
@@ -308,6 +310,8 @@ export function HostDialog({
                     />
                   </div>
                 </label>
+              </div>
+              <div className="field-row">
                 <label className="field narrow">
                   <span>数据位</span>
                   <input
@@ -324,7 +328,7 @@ export function HostDialog({
                     onChange={(e) => set("stopBits", Number(e.target.value) || 1)}
                   />
                 </label>
-                <label className="field narrow">
+                <label className="field narrow2">
                   <span>校验</span>
                   <Dropdown
                     value={form.parity}

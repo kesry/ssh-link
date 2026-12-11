@@ -1454,11 +1454,21 @@ body.resizing .splitter::after {
 
 .field-row {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .field-row .field {
-  flex: 1;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.field-row .field.narrow {
+  flex: 0 1 100px;
+}
+
+.field-row .field.narrow2 {
+  flex: 0 1 120px;
 }
 
 .icon-btn {
