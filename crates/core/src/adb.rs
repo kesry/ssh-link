@@ -30,7 +30,9 @@ pub struct AdbDevice {
 /// adb binary is missing.
 pub fn list_devices() -> Vec<AdbDevice> {
     let output = Command::new("adb").arg("devices").arg("-l").output();
-    let Ok(output) = output else { return Vec::new() };
+    let Ok(output) = output else {
+        return Vec::new();
+    };
     let text = String::from_utf8_lossy(&output.stdout);
     let mut devices = Vec::new();
 
@@ -71,7 +73,11 @@ fn adb_state(serial: &str) -> Result<String, String> {
         .map_err(|e| format!("无法执行 adb：{e}"))?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if err.is_empty() { "设备不可用".to_string() } else { err });
+        return Err(if err.is_empty() {
+            "设备不可用".to_string()
+        } else {
+            err
+        });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
@@ -203,11 +209,8 @@ pub async fn run_adb_session(
     let exit_events = events.clone();
     let exit_id = session_id.clone();
     let waiter = std::thread::spawn(move || {
-        let code = child.wait().ok().and_then(|s| s.code());
-        let _ = exit_events.send(SessionEvent::Exit {
-            id: exit_id,
-            code,
-        });
+        let code = child.wait().ok().and_then(|s| s.code()).map(|c| c as u32);
+        let _ = exit_events.send(SessionEvent::Exit { id: exit_id, code });
     });
 
     let _ = waiter.join();
