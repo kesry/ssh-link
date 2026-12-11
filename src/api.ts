@@ -44,6 +44,7 @@ export const api = {
   sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
   listSerialPorts: () => invoke<string[]>("list_serial_ports"),
   appVersion: () => invoke<string>("app_version"),
+  saveRecording: (content: string) => invoke<string>("save_recording", { content }),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {

@@ -23,7 +23,9 @@ export function TopBar() {
   return (
     <header className="topbar" data-tauri-drag-region>
       <div className="topbar-left" data-tauri-drag-region>
-        <span className="logo-mark">⚡</span>
+        <svg className="logo-mark" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <path d="M13 2 4.5 13.5h6L11 22l8.5-11.5h-6L13 2z" />
+        </svg>
         <span className="logo-text">SSH LINK</span>
         <span className="logo-sub">VPS 远程终端 · 串口</span>
       </div>

@@ -92,6 +92,7 @@ pub fn run() {
             commands::session_metrics,
             commands::list_serial_ports,
             commands::app_version,
+            commands::save_recording,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

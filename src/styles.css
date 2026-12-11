@@ -702,6 +702,27 @@ body.resizing .splitter::after {
   border-radius: 10px;
 }
 
+.record-btn {
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.record-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.record-btn.on {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
 /* ---------- Terminal ---------- */
 .terminal-area {
   flex: 1;
@@ -1331,6 +1352,41 @@ body.resizing .splitter::after {
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
 }
 
+.prompt-dialog {
+  width: 400px;
+  max-width: 90vw;
+}
+
+.prompt-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prompt-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.prompt-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+
+.prompt-input:focus {
+  border-color: var(--accent);
+}
+
 .dialog-header {
   display: flex;
   align-items: center;
@@ -1927,12 +1983,18 @@ body.resizing .splitter::after {
   align-items: baseline;
   gap: 8px;
   font-size: 12px;
+  min-width: 0;
 }
 
 .disk-group-name {
   color: var(--text);
   font-family: monospace;
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
 }
 
 .disk-group-model {
@@ -1947,33 +2009,60 @@ body.resizing .splitter::after {
   white-space: nowrap;
 }
 
+.disks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.disk-group {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
 .lsblk-node {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .lsblk-line {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
+  gap: 6px;
+  min-width: 0;
   font-family: monospace;
+  font-size: 11.5px;
 }
 
 .lsblk-name {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text);
-  white-space: nowrap;
 }
 
 .lsblk-mount {
-  color: var(--accent);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--accent);
+  text-align: left;
 }
 
-.lsblk-line .lsblk-mount::before {
-  content: "↦ ";
-  color: var(--text-dim);
+.disk {
+  min-width: 0;
+  font-size: 12px;
 }
 
 .dropdown-value.placeholder {

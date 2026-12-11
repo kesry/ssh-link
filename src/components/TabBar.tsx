@@ -1,5 +1,6 @@
 import type { SessionInfo } from "../types";
 import { clearTerminal, copySelection } from "./TerminalView";
+import { useStore } from "../store";
 
 const statusColor: Record<SessionInfo["status"], string> = {
   connecting: "#d29922",
@@ -21,6 +22,13 @@ export function TabBar({
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
 }) {
+  const recording = useStore((s) => s.recording);
+  const startRecording = useStore((s) => s.startRecording);
+  const stopRecording = useStore((s) => s.stopRecording);
+  const saveRecording = useStore((s) => s.saveRecording);
+
+  const recActive = recording.active;
+
   return (
     <div className="tab-bar">
       <div className="tabs">
@@ -49,6 +57,20 @@ export function TabBar({
           <span className="latency" title="延迟">
             {latencyMs ? `${latencyMs}ms` : "—"}
           </span>
+          <button
+            className={`record-btn ${recActive ? "on" : ""}`}
+            title={recActive ? "停止录屏并保存" : "开始录屏"}
+            onClick={() => {
+              if (recActive) {
+                stopRecording();
+                void saveRecording();
+              } else {
+                startRecording();
+              }
+            }}
+          >
+            {recActive ? "⏹ 录屏中" : "⏺ 录屏"}
+          </button>
           <button className="icon-btn" title="复制选中" onClick={() => copySelection(activeId)}>
             复制
           </button>

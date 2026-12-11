@@ -7,6 +7,7 @@ import { DirPanel } from "./components/DirPanel";
 import { SystemPanel } from "./components/SystemPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalView } from "./components/TerminalView";
+import { AppModal } from "./components/AppModal";
 import { CommandBar } from "./components/CommandBar";
 import { SendPanel } from "./components/SendPanel";
 import { Splitter } from "./components/Splitter";
@@ -230,6 +231,7 @@ export default function App() {
         />
       )}
       {settingsOpen && <SettingsDialog />}
+      <AppModal />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useStore, type SettingsTab } from "../store";
+import { themedAlert } from "../dialog";
 import type { Settings } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
@@ -79,9 +80,12 @@ export function SettingsDialog() {
       const data = await res.json();
       const latest = data?.tag_name ?? "";
       if (latest && version && latest !== `v${version}`) {
-        window.alert(`发现新版本 ${latest}（当前 v${version}）\n\n请前往项目地址下载。`);
+        void themedAlert(
+          "检查更新",
+          `发现新版本 ${latest}（当前 v${version}）\n\n请前往项目地址下载。`,
+        );
       } else {
-        window.alert(`已是最新版本（v${version}）。`);
+        void themedAlert("检查更新", `已是最新版本（v${version}）。`);
       }
     } catch (e) {
       setError(`检查更新失败：${String(e)}`);

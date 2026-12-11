@@ -1,11 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
+import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { HostConfig } from "../types";
 
 interface MenuState {
   x: number;
   y: number;
   host: HostConfig;
+}
+
+interface Ghost {
+  id: string;
+  x: number;
+  y: number;
 }
 
 // Built-in group sentinels rendered by the tree (not stored on the host).
@@ -21,15 +28,22 @@ export function HostsPanel() {
     removeHost,
     testHost,
     moveHostToGroup,
-    createGroup,
     settings,
     openSettings,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [ghost, setGhost] = useState<Ghost | null>(null);
+
+  // Drag state via refs so mousemove re-renders never interrupt the gesture.
+  const dragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const hostsBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const close = () => {
@@ -39,6 +53,42 @@ export function HostsPanel() {
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, []);
+
+  // Global move/up handlers for the pointer-based drag.
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const dx = e.clientX - d.startX;
+      const dy = e.clientY - d.startY;
+      if (!d.moved && Math.hypot(dx, dy) > 5) d.moved = true;
+      if (d.moved) setGhost({ id: d.id, x: e.clientX, y: e.clientY });
+    };
+    const onUp = (e: MouseEvent) => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      if (!d || !d.moved) {
+        setGhost(null);
+        return;
+      }
+      // Find the group under the cursor.
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const groupEl = el?.closest?.(".tree-group") as HTMLElement | null;
+      const key = groupEl?.dataset?.groupKey;
+      if (key !== undefined && key !== null) {
+        const builtin = key === GROUP_UNGROUPED || key === GROUP_SERIAL;
+        const targetGroup = builtin ? "" : key;
+        void moveHostToGroup(d.id, targetGroup);
+      }
+      setGhost(null);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [moveHostToGroup]);
 
   const connectedHostIds = new Set(sessions.map((s) => s.hostId));
   const canConnect = !!settings.dataDir;
@@ -62,7 +112,6 @@ export function HostsPanel() {
   }
 
   // Ordered list of sections: built-in 未分组 / 串口 / custom groups.
-  // Empty groups created by the user are kept in localStorage and shown too.
   const savedGroups: string[] = JSON.parse(localStorage.getItem("ssh-link-groups") || "[]");
   const allGroupNames = new Set<string>([...customGroups.keys(), ...savedGroups]);
   const sections: Array<{ key: string; title: string; list: HostConfig[]; builtin: boolean }> = [
@@ -90,36 +139,24 @@ export function HostsPanel() {
     }
   };
 
-  const onDropToGroup = (e: React.DragEvent, section: { key: string; builtin: boolean }) => {    e.preventDefault();
-    setDropTarget(null);
-    setDragId(null);
-    const id = dragId || e.dataTransfer.getData("text/plain");
-    if (!id) return;
-    // Dragging into 未分组/串口 clears the group; custom groups set it.
-    const targetGroup = section.builtin ? "" : section.key;
-    void moveHostToGroup(id, targetGroup);
-  };
-
   const renderHost = (h: HostConfig, depth: number) => (
     <div
-      className={`tree-host ${dragId === h.id ? "dragging" : ""}`}
+      className={`tree-host ${ghost?.id === h.id ? "dragging" : ""}`}
       key={h.id}
-      draggable
       style={{ paddingLeft: 8 + depth * 14 }}
-      onDragStart={(e) => {
-        setDragId(h.id);
-        e.dataTransfer.effectAllowed = "move";
-        try {
-          e.dataTransfer.setData("text/plain", h.id);
-        } catch {
-          /* ignore */
-        }
+      onMouseDown={(e) => {
+        if (e.button !== 0) return;
+        dragRef.current = { id: h.id, startX: e.clientX, startY: e.clientY, moved: false };
       }}
-      onDragEnd={() => {
-        setDragId(null);
-        setDropTarget(null);
+      onMouseMove={(e) => {
+        // Prevent text selection during a drag.
+        const d = dragRef.current;
+        if (d && d.moved) e.preventDefault();
       }}
-      onDoubleClick={() => canConnect && void connectHost(h.id)}
+      onDoubleClick={() => {
+        if (dragRef.current?.moved) return;
+        if (canConnect) void connectHost(h.id);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -152,6 +189,7 @@ export function HostsPanel() {
       </div>
       <div
         className="hosts-body"
+        ref={hostsBodyRef}
         onContextMenu={(e) => {
           e.preventDefault();
           setPanelMenu({ x: e.clientX, y: e.clientY });
@@ -162,17 +200,7 @@ export function HostsPanel() {
         {sections.map((section) => {
           const isCollapsed = collapsed[section.key];
           return (
-            <div
-              className={`tree-group ${dropTarget === section.key ? "drop-target" : ""}`}
-              key={section.key}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                setDropTarget(section.key);
-              }}
-              onDragLeave={() => setDropTarget((t) => (t === section.key ? null : t))}
-              onDrop={(e) => onDropToGroup(e, section)}
-            >
+            <div className="tree-group" key={section.key} data-group-key={section.key}>
               <div
                 className="tree-group-head"
                 onClick={() =>
@@ -206,6 +234,13 @@ export function HostsPanel() {
         })}
       </div>
 
+      {/* Drag ghost: follows the cursor while dragging a host. */}
+      {ghost && (
+        <div className="drag-ghost" style={{ left: ghost.x + 8, top: ghost.y + 8 }}>
+          {hosts.find((h) => h.id === ghost.id)?.name ?? ""}
+        </div>
+      )}
+
       {panelMenu && (
         <div
           className="ctx-menu"
@@ -226,8 +261,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setPanelMenu(null);
-              const name = window.prompt("分组名称");
-              if (name && name.trim()) void createGroup(name);
+              openGroupDialog();
             }}
           >
             创建分组
@@ -263,7 +297,9 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setMenu(null);
-              if (window.confirm(`删除主机「${menu.host.name}」？`)) void removeHost(menu.host.id);
+              void themedConfirm("删除主机", `确定删除「${menu.host.name}」？`).then((ok) => {
+                if (ok) void removeHost(menu.host.id);
+              });
             }}
           >
             删除
@@ -276,9 +312,9 @@ export function HostsPanel() {
               setMenu(null);
               try {
                 const msg = await testHost(host);
-                window.alert(`「${host.name}」连通性测试\n\n${msg}`);
+                void themedAlert("测试连通性", `「${host.name}」连通性测试\n\n${msg}`);
               } catch (e) {
-                window.alert(`「${host.name}」连通性测试失败\n\n${String(e)}`);
+                void themedAlert("测试连通性", `「${host.name}」连通性测试失败\n\n${String(e)}`);
               }
             }}
           >
@@ -288,4 +324,11 @@ export function HostsPanel() {
       )}
     </div>
   );
+}
+
+/** Theme-aware prompt for creating a group (replaces window.prompt). */
+export function openGroupDialog() {
+  void themedPrompt("创建分组", "输入新分组名称").then((v) => {
+    if (v && v.trim()) useStore.getState().createGroup(v);
+  });
 }

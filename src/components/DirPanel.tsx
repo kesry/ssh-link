@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
+import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { FileEntry } from "../types";
 import { formatBytes, formatDate } from "../format";
 
@@ -100,19 +101,20 @@ export function DirPanel() {
 
   const createFile = async () => {
     if (!activeId) return;
-    const name = window.prompt("新建文件名");
+    const name = await themedPrompt("新建文件", "文件名", "");
     if (!name) return;
     await api.sftpWrite(activeId, joinPath(name), "");
     await refreshDir();
   };
 
   const createDir = async () => {
-    const name = window.prompt("新建目录名");
+    const name = await themedPrompt("新建目录", "目录名", "");
     if (name) await mkdir(name);
   };
 
   const showProps = (entry: FileEntry) => {
-    window.alert(
+    void themedAlert(
+      "属性",
       `名称：${entry.name}\n路径：${entry.path}\n类型：${entry.isDir ? "目录" : "文件"}\n` +
         `大小：${entry.isDir ? "—" : formatBytes(entry.size)}\n修改：${formatDate(entry.modified)}\n权限：${entry.permissions}`,
     );
@@ -285,8 +287,11 @@ export function DirPanel() {
                 className="ctx-item"
                 onClick={() =>
                   menuAction(() => {
-                    if (window.confirm(`删除「${menu.entry!.name}」？`))
-                      void deleteEntry(menu.entry!);
+                    void themedConfirm("删除", `确定删除「${menu.entry!.name}」？`).then(
+                      (ok) => {
+                        if (ok) void deleteEntry(menu.entry!);
+                      },
+                    );
                   })
                 }
               >
@@ -296,8 +301,9 @@ export function DirPanel() {
                 className="ctx-item"
                 onClick={() =>
                   menuAction(() => {
-                    const name = window.prompt("重命名为", menu.entry!.name);
-                    if (name) void renameEntry(menu.entry!, name);
+                    void themedPrompt("重命名", "新名称", menu.entry!.name).then((name) => {
+                      if (name) void renameEntry(menu.entry!, name);
+                    });
                   })
                 }
               >

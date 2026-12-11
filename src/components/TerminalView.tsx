@@ -184,6 +184,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
 
     let disposed = false;
     const dataSub = term.onData((data) => {
+      // Record user input before forwarding to the session.
+      useStore.getState().recordInput(data);
       api.sessionWrite(sessionId, new TextEncoder().encode(data));
     });
 
@@ -202,6 +204,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     const unlisteners: Array<() => void> = [];
     onSessionData((id, b64) => {
       if (disposed || id !== sessionId) return;
+      // Record output (base64 raw bytes) before painting it.
+      useStore.getState().recordOutput(b64);
       term.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     onSessionStatus((id, status, message) => {

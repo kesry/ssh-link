@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
+import { themedConfirm } from "../dialog";
 
 const LINE_HEIGHT = 20;
 const STORAGE_KEY = "ssh-link-send-pages";
@@ -178,6 +179,20 @@ export function SendPanel() {
   const onSend = () => {
     if (!activeId) return;
     if (!autoMode) {
+      // Manual mode: if the previous round fully completed, ask before re-sending.
+      const allDone = total > 0 && dots.every((d) => d === 2);
+      if (allDone) {
+        void themedConfirm(
+          "重新发送",
+          `上一轮命令已全部发送完毕（${total} 行）。\n确定要重新发送吗？`,
+        ).then((ok) => {
+          if (!ok) return;
+          cursorRef.current = 0;
+          setDots(new Array(total).fill(0) as DotState[]);
+          sendOne();
+        });
+        return;
+      }
       sendOne();
       return;
     }

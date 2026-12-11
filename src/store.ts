@@ -36,6 +36,25 @@ interface HostDialogState {
   presetKind?: "ssh" | "serial";
 }
 
+/** Theme-aware modal payload; ask() resolves with user's answer. */
+export interface ModalRequest {
+  kind: "prompt" | "confirm" | "alert";
+  title: string;
+  message?: string;
+  label?: string;
+  defaultValue?: string;
+}
+
+/** One recorded terminal event (asciicast v2). */
+export interface RecEvent {
+  /** Seconds since recording start. */
+  time: number;
+  /** "i" = user input, "o" = terminal output. */
+  type: "i" | "o";
+  /** For "i" plain text; for "o" base64 of raw bytes. */
+  data: string;
+}
+
 interface AppState {
   hosts: HostConfig[];
   sessions: SessionInfo[];
@@ -50,6 +69,8 @@ interface AppState {
   expanded: Record<string, boolean>;
   currentPath: string;
   loadingDir: boolean;
+  /** Last shell-reported cwd; only changes tu terminal `cd` syncs the browser. */
+  shellCwd: string;
 
   metrics: Metrics | null;
   latencyMs: number;
@@ -64,6 +85,16 @@ interface AppState {
   sendHeight: number;
   notices: string[];
   seenPorts: string[];
+
+  /** Current themed modal (prompt/confirm/alert). */
+  modal: ModalRequest | null;
+
+  /** 录屏状态 (asciicast v2 events). */
+  recording: {
+    active: boolean;
+    startedAt: number;
+    events: RecEvent[];
+  };
 
   init: () => Promise<void>;
   refreshHosts: () => Promise<void>;
@@ -112,6 +143,17 @@ interface AppState {
   createGroup: (name: string) => Promise<void>;
   scanSerialPorts: () => Promise<void>;
   clearNotices: () => void;
+
+  /** Show a themed modal; resolves with the user's answer. */
+  ask: (req: ModalRequest) => Promise<string | boolean | null>;
+  answerModal: (value: string | boolean | null) => void;
+
+  /** 录屏控制。 */
+  startRecording: () => void;
+  stopRecording: () => void;
+  recordOutput: (b64: string) => void;
+  recordInput: (text: string) => void;
+  saveRecording: () => Promise<string | null>;
 }
 
 const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
@@ -147,6 +189,9 @@ const defaultHostsHeight =
 const defaultSendHeight =
   typeof window !== "undefined" ? Math.max(150, Math.round(window.innerHeight * 0.17)) : 170;
 
+/** Resolver for the currently open themed modal. */
+let modalResolver: ((v: string | boolean | null) => void) | null = null;
+
 export const useStore = create<AppState>()((set, get) => ({
   hosts: [],
   sessions: [],
@@ -167,6 +212,7 @@ export const useStore = create<AppState>()((set, get) => ({
   expanded: { "/": true },
   currentPath: "/",
   loadingDir: false,
+  shellCwd: "",
 
   metrics: null,
   latencyMs: 0,
@@ -181,6 +227,8 @@ export const useStore = create<AppState>()((set, get) => ({
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
   notices: [],
   seenPorts: [],
+  modal: null,
+  recording: { active: false, startedAt: 0, events: [] },
 
   init: async () => {
     const [settings, hosts, sessions] = await Promise.all([
@@ -294,6 +342,7 @@ export const useStore = create<AppState>()((set, get) => ({
             latencyMs: 0,
             currentPath: "/",
             dirCache: {},
+            shellCwd: "",
           }
         : { sessions, activeId };
     });
@@ -319,6 +368,7 @@ export const useStore = create<AppState>()((set, get) => ({
             latencyMs: 0,
             currentPath: "/",
             dirCache: {},
+            shellCwd: "",
           }
         : { sessions, activeId };
     }),
@@ -393,15 +443,18 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   refreshMetrics: async () => {
-    const { activeId, currentPath } = get();
+    const { activeId } = get();
     if (!activeId) return;
     try {
       const t0 = performance.now();
       const m = await api.sessionMetrics(activeId);
       set({ metrics: m, latencyMs: Math.round(performance.now() - t0) });
-      // Directory sync: follow `cd` in the terminal via the metrics `pwd` probe.
-      if (m.cwd && m.cwd !== currentPath) {
-        await get().navigate(m.cwd);
+      // Directory sync: only follow real shell `cd` changes, never fight the
+      // user's own UI navigation (上一级 / 目录树点击).
+      const prev = get().shellCwd;
+      if (m.cwd && prev !== m.cwd) {
+        set({ shellCwd: m.cwd });
+        if (get().currentPath !== m.cwd) await get().navigate(m.cwd);
       }
     } catch {
       /* not ready */
@@ -545,6 +598,96 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   clearNotices: () => set({ notices: [] }),
+
+  ask: (req) =>
+    new Promise((resolve) => {
+      modalResolver = resolve;
+      set({ modal: req });
+    }),
+
+  answerModal: (value) => {
+    const resolve = modalResolver;
+    modalResolver = null;
+    set({ modal: null });
+    if (resolve) resolve(value);
+  },
+
+  startRecording: () =>
+    set({
+      recording: {
+        active: true,
+        startedAt: Date.now(),
+        events: [],
+      },
+    }),
+
+  stopRecording: () => set((s) => ({ recording: { ...s.recording, active: false } })),
+
+  recordOutput: (b64) => {
+    const r = get().recording;
+    if (!r.active) return;
+    const t = (Date.now() - r.startedAt) / 1000;
+    set((s) => ({
+      recording: {
+        ...s.recording,
+        events: [...s.recording.events, { time: t, type: "o", data: b64 }],
+      },
+    }));
+  },
+
+  recordInput: (text) => {
+    const r = get().recording;
+    if (!r.active) return;
+    const t = (Date.now() - r.startedAt) / 1000;
+    set((s) => ({
+      recording: {
+        ...s.recording,
+        events: [
+          ...s.recording.events,
+          { time: t, type: "i", data: text },
+        ],
+      },
+    }));
+  },
+
+  saveRecording: async () => {
+    const r = get().recording;
+    if (r.events.length === 0) {
+      get().ask({ kind: "alert", title: "录屏", message: "还没有录制任何内容。" });
+      return null;
+    }
+    // asciicast v2 header.
+    const header = {
+      version: 2,
+      width: 120,
+      height: 30,
+      title: "ssh-link session",
+      env: { SHELL: "/bin/bash", TERM: "xterm-256color" },
+    };
+    const lines = [JSON.stringify(header)];
+    for (const ev of r.events) {
+      if (ev.type === "i") {
+        lines.push(JSON.stringify([Number(ev.time.toFixed(3)), "i", ev.data]));
+      } else {
+        lines.push(JSON.stringify([Number(ev.time.toFixed(3)), "o", ev.data]));
+      }
+    }
+    const cast = lines.join("\n");
+    // Persist under the chosen dir via the backend (dialog + fs).
+    try {
+      const path = await api.saveRecording(cast);
+      if (path === "cancelled") {
+        // Keep the recording so the user can try saving again.
+        get().ask({ kind: "alert", title: "录屏", message: "已取消保存，录制内容将保留，可再次点击保存。" });
+        return null;
+      }
+      set({ recording: { active: false, startedAt: 0, events: [] } });
+      return path;
+    } catch (e) {
+      get().ask({ kind: "alert", title: "录屏", message: `保存失败：${String(e)}` });
+      return null;
+    }
+  },
 }));
 
 /** Persist the resizable-panel sizes so a restart keeps the user's layout. */
