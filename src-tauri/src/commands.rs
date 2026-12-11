@@ -52,10 +52,10 @@ pub fn set_password(
         let _ = store.import_previous_dir(std::path::Path::new(&dir));
     }
     let mut legacy_dirs = Vec::new();
-    if let Some(d) = app.path().app_data_dir().ok() {
+    if let Ok(d) = app.path().app_data_dir() {
         legacy_dirs.push(d);
     }
-    if let Some(d) = app.path().app_config_dir().ok() {
+    if let Ok(d) = app.path().app_config_dir() {
         legacy_dirs.push(d);
     }
     for dir in legacy_dirs {
