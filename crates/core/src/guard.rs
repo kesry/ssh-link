@@ -218,7 +218,7 @@ fn mask_line(line: &str, lower: &str) -> String {
         if let Some(pos) = lower.find(key) {
             // Find a separator after the key.
             let after = &line[pos + key.len()..];
-            let sep = after.find(|c| c == '=' || c == ':' || c == ' ');
+            let sep = after.find(['=', ':', ' ']);
             if let Some(sep) = sep {
                 let head_len = pos + key.len() + sep + 1;
                 let head = &line[..head_len];
