@@ -38,7 +38,7 @@ interface HostDialogState {
 
 /** Theme-aware modal payload; ask() resolves with user's answer. */
 export interface ModalRequest {
-  kind: "prompt" | "confirm" | "alert";
+  kind: "prompt" | "confirm" | "alert" | "busy";
   title: string;
   message?: string;
   label?: string;
@@ -170,6 +170,9 @@ interface AppState {
   /** Show a themed modal; resolves with the user's answer. */
   ask: (req: ModalRequest) => Promise<string | boolean | null>;
   answerModal: (value: string | boolean | null) => void;
+  /** Show a non-interactive "working…" modal. */
+  showBusy: (title: string, message: string) => void;
+  hideBusy: () => void;
 
   /** 录屏控制。 */
   startRecording: () => void;
@@ -415,7 +418,13 @@ export const useStore = create<AppState>()((set, get) => ({
 
   exportHosts: () => api.exportHosts(),
 
-  testHost: (host) => api.testConnection(host),
+  testHost: (host) =>
+    Promise.race([
+      api.testConnection(host),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error("连接超时（12 秒）")), 12_000),
+      ),
+    ]),
 
   connectHost: async (hostId) => {
     const info = await api.sessionStart(hostId, 120, 30);
@@ -864,6 +873,9 @@ export const useStore = create<AppState>()((set, get) => ({
     set({ modal: null });
     if (resolve) resolve(value);
   },
+
+  showBusy: (title, message) => set({ modal: { kind: "busy", title, message } }),
+  hideBusy: () => set((s) => (s.modal?.kind === "busy" ? { modal: null } : {})),
 
   startRecording: () =>
     set({

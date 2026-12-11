@@ -2963,3 +2963,15 @@ body.resizing .splitter::after {
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* ---------- Busy (working) modal ---------- */
+.busy-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.busy-body .prompt-msg {
+  margin: 0;
+}

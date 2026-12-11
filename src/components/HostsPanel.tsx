@@ -331,11 +331,18 @@ export function HostsPanel() {
               const host = menu.host;
               setMenu(null);
               setHostMenuOpen(false);
+              const { showBusy, hideBusy } = useStore.getState();
+              showBusy("测试连通性", `正在连接「${host.name}」…`);
               try {
                 const msg = await testHost(host);
-                void themedAlert("测试连通性", `「${host.name}」连通性测试\n\n${msg}`);
+                hideBusy();
+                void themedAlert("测试连通性", `「${host.name}」连通性测试成功\n\n${msg}`);
               } catch (e) {
-                void themedAlert("测试连通性", `「${host.name}」连通性测试失败\n\n${String(e)}`);
+                hideBusy();
+                void themedAlert(
+                  "测试连通性",
+                  `「${host.name}」连通性测试失败\n\n${e instanceof Error ? e.message : String(e)}`,
+                );
               }
             }}
           >

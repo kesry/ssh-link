@@ -31,6 +31,22 @@ export function AppModal() {
     else close(true);
   };
 
+  if (req.kind === "busy") {
+    return (
+      <div className="dialog-backdrop">
+        <div className="dialog prompt-dialog" role="dialog" aria-modal="true" aria-label={req.title}>
+          <header className="dialog-header">
+            <h2>{req.title}</h2>
+          </header>
+          <div className="dialog-body prompt-body busy-body">
+            <div className="spinner" />
+            {req.message && <p className="prompt-msg">{req.message}</p>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="dialog-backdrop"
