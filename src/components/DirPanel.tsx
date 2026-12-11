@@ -130,10 +130,10 @@ export function DirPanel() {
         <span className="panel-actions">
           <button
             className="icon-btn"
-            title="上传文件"
-            onClick={() => fileRef.current?.click()}
+            title="上一级"
+            onClick={() => void navigate(parent)}
           >
-            ⬆
+            ↑
           </button>
           <button className="icon-btn" title="刷新" onClick={() => void refreshDir()}>
             ↻
@@ -349,6 +349,9 @@ export function DirPanel() {
               </div>
               <div className="ctx-item" onClick={() => menuAction(() => fileRef.current?.click())}>
                 上传到当前文件夹<span className="ctx-key">F4</span>
+              </div>
+              <div className="ctx-item" onClick={() => menuAction(() => dirRef.current?.click())}>
+                上传目录<span className="ctx-key">F5</span>
               </div>
               <div className="ctx-sep" />
               <div

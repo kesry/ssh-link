@@ -16,8 +16,8 @@ use russh::{ChannelMsg, Disconnect};
 use russh_sftp::client::SftpSession;
 
 use crate::models::{
-    AuthMethod, DiskInfo, DiskPart, FileEntry, HostConfig, Metrics, NetIf, PhysicalDisk, ProcInfo,
-    SessionStatus,
+    AuthMethod, DiskInfo, DiskPart, FileEntry, HostConfig, LsblkRow, Metrics, NetIf, PhysicalDisk,
+    ProcInfo, SessionStatus,
 };
 use crate::session::SessionEvent;
 
@@ -237,7 +237,7 @@ async fn open_channel(handle: &SharedHandle) -> Result<russh::Channel<client::Ms
     Ok(channel)
 }
 
-async fn exec_capture(handle: &SharedHandle, command: &str) -> Result<String, String> {
+pub(crate) async fn exec_capture(handle: &SharedHandle, command: &str) -> Result<String, String> {
     let mut channel = open_channel(handle).await?;
     channel
         .exec(true, command.as_bytes().to_vec())
@@ -392,6 +392,7 @@ echo '@@PSMEM@@'; ps -eo pid,rss,comm --no-headers 2>/dev/null
 echo '@@MEM@@'; cat /proc/meminfo
 echo '@@DF@@'; df -B1 -P 2>/dev/null
 echo '@@LSBLK@@'; lsblk -b -P -o NAME,TYPE,SIZE,MODEL,MOUNTPOINT 2>/dev/null
+echo '@@LSBLKTREE@@'; lsblk -b -o NAME,SIZE,MOUNTPOINT 2>/dev/null
 echo '@@UPTIME@@'; cat /proc/uptime
 echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null
 echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null
@@ -637,6 +638,9 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
     // Physical disk tree from lsblk, with df usage merged into partitions.
     m.disks_tree = parse_lsblk(secs.get("LSBLK"), secs.get("DF"));
 
+    // Raw lsblk tree rows for the disk card (tree order + nesting depth).
+    m.lsblk = parse_lsblk_tree(secs.get("LSBLKTREE"));
+
     // Current working directory reported by the shell
     m.cwd = secs
         .get("PWD")
@@ -837,6 +841,43 @@ fn parse_net_map(text: &str) -> HashMap<String, (u64, u64)> {
         map.insert(iface.to_string(), (nums[0], nums[8]));
     }
     map
+}
+
+/// Parse `lsblk -b -o NAME,SIZE,MOUNTPOINT` tree output, keeping nesting depth.
+fn parse_lsblk_tree(text: Option<&String>) -> Vec<LsblkRow> {
+    let mut rows = Vec::new();
+    let Some(text) = text else {
+        return rows;
+    };
+    for line in text.lines().skip(1) {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            continue;
+        }
+        // Find where the device name starts: after leading tree glyphs/spaces.
+        let start = line
+            .char_indices()
+            .find(|(_, c)| !matches!(c, ' ' | '│' | '├' | '└' | '─'))
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        let prefix = &line[..start];
+        let depth = prefix.chars().filter(|c| *c == '├' || *c == '└').count();
+
+        let mut fields = line[start..].split_whitespace();
+        let name = fields.next().unwrap_or("").to_string();
+        let size: u64 = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mountpoint = fields.next().map(|s| s.to_string());
+        if name.is_empty() {
+            continue;
+        }
+        rows.push(LsblkRow {
+            name,
+            size,
+            mountpoint: mountpoint.filter(|m| !m.is_empty()),
+            depth,
+        });
+    }
+    rows
 }
 
 /// Test TCP reachability of an SSH host and read its banner (no auth).

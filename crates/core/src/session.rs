@@ -29,6 +29,11 @@ pub enum SessionEvent {
         status: SessionStatus,
         message: String,
     },
+    /// Initial/updated working directory reported by an exec `pwd` probe.
+    Cwd {
+        id: String,
+        cwd: String,
+    },
 }
 
 /// Cloneable handle to the session registry.
@@ -115,6 +120,21 @@ impl SessionManager {
                     match ssh::connect_and_shell(&host, cols, rows, &id, &events).await {
                         Ok((handle, channel)) => {
                             let _ = handle_cell.set(handle.clone());
+                            // Probe cwd once immediately so the file browser can
+                            // jump to the right directory without waiting for the
+                            // 2s metrics poll.
+                            let probe_handle = handle.clone();
+                            let probe_events = events.clone();
+                            let probe_id = id.clone();
+                            tokio::spawn(async move {
+                                if let Ok(out) = ssh::exec_capture(&probe_handle, "pwd").await {
+                                    let cwd = out.trim().to_string();
+                                    if !cwd.is_empty() {
+                                        let _ = probe_events
+                                            .send(SessionEvent::Cwd { id: probe_id, cwd });
+                                    }
+                                }
+                            });
                             let code = ssh::drive_shell(
                                 handle,
                                 channel,

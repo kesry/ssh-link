@@ -81,6 +81,13 @@ export interface PhysicalDisk {
   parts: DiskPart[];
 }
 
+export interface LsblkRow {
+  name: string;
+  size: number;
+  mountpoint: string | null;
+  depth: number;
+}
+
 export interface Metrics {
   hostname: string;
   os: string;
@@ -105,6 +112,7 @@ export interface Metrics {
   cwd: string;
   disks: DiskInfo[];
   disksTree: PhysicalDisk[];
+  lsblk: LsblkRow[];
 }
 
 export interface Settings {

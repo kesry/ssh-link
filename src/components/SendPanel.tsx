@@ -3,6 +3,36 @@ import { api } from "../api";
 import { useStore } from "../store";
 
 const LINE_HEIGHT = 20;
+const STORAGE_KEY = "ssh-link-send-pages";
+
+interface SendPage {
+  id: string;
+  name: string;
+  content: string;
+}
+
+interface PersistedSendState {
+  pages: SendPage[];
+  activeIndex: number;
+  mode: "text" | "hex";
+  intervalSec: number;
+}
+
+function newPage(name: string, content = ""): SendPage {
+  return { id: crypto.randomUUID(), name, content };
+}
+
+function loadPersisted(): PersistedSendState | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as PersistedSendState;
+    if (!Array.isArray(v.pages) || v.pages.length === 0) return null;
+    return v;
+  } catch {
+    return null;
+  }
+}
 
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.replace(/[^0-9a-fA-F]/g, "");
@@ -18,9 +48,13 @@ type DotState = 0 | 1 | 2;
 
 export function SendPanel() {
   const activeId = useStore((s) => s.activeId);
-  const [payload, setPayload] = useState("");
-  const [mode, setMode] = useState<"text" | "hex">("text");
-  const [intervalSec, setIntervalSec] = useState(1);
+  const [pages, setPages] = useState<SendPage[]>(() => {
+    const p = loadPersisted();
+    return p?.pages ?? [newPage("第 1 页")];
+  });
+  const [activeIndex, setActiveIndex] = useState(() => loadPersisted()?.activeIndex ?? 0);
+  const [mode, setMode] = useState<"text" | "hex">(() => loadPersisted()?.mode ?? "text");
+  const [intervalSec, setIntervalSec] = useState(() => loadPersisted()?.intervalSec ?? 1);
   const [autoMode, setAutoMode] = useState(false);
   const [running, setRunning] = useState(false);
   const [dots, setDots] = useState<DotState[]>([]);
@@ -29,6 +63,15 @@ export function SendPanel() {
   const timerRef = useRef<number | null>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const safeIndex = Math.min(activeIndex, pages.length - 1);
+  const payload = pages[safeIndex]?.content ?? "";
+
+  // Persist pages / active tab / mode / interval.
+  useEffect(() => {
+    const v: PersistedSendState = { pages, activeIndex: safeIndex, mode, intervalSec };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(v));
+  }, [pages, safeIndex, mode, intervalSec]);
 
   const lines = useMemo(
     () => (mode === "hex" ? [payload] : payload.split("\n")),
@@ -44,7 +87,7 @@ export function SendPanel() {
     setRunning(false);
   };
 
-  // Editing the payload / switching mode restarts the progress.
+  // Editing the payload / switching page / mode restarts progress.
   useEffect(() => {
     cursorRef.current = 0;
     setDots(new Array(total).fill(0) as DotState[]);
@@ -54,13 +97,30 @@ export function SendPanel() {
     }
     setRunning(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payload, mode]);
+  }, [payload, mode, safeIndex]);
 
   useEffect(() => () => stopAuto(), []);
   useEffect(() => {
     if (!activeId) stopAuto();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
+
+  const setCurrentContent = (content: string) =>
+    setPages((ps) => ps.map((p, i) => (i === safeIndex ? { ...p, content } : p)));
+
+  const addPage = () => {
+    const name = `第 ${pages.length + 1} 页`;
+    setPages((ps) => [...ps, newPage(name)]);
+    setActiveIndex(pages.length);
+  };
+
+  const removePage = (idx: number) => {
+    if (pages.length <= 1) return;
+    setPages((ps) => ps.filter((_, i) => i !== idx));
+    setActiveIndex((cur) => (cur >= idx ? Math.max(0, cur - 1) : cur));
+  };
+
+  const clearPage = () => setCurrentContent("");
 
   const bytesFor = (i: number): Uint8Array => {
     if (mode === "hex") {
@@ -88,7 +148,6 @@ export function SendPanel() {
     if (i >= total) i = 0;
     sendLine(i);
     cursorRef.current = i + 1;
-    // When the last line was just sent, it is now complete.
     if (cursorRef.current >= total) markAllDone();
   };
 
@@ -136,6 +195,36 @@ export function SendPanel() {
 
   return (
     <div className="send-panel">
+      <div className="send-tabs">
+        {pages.map((p, i) => (
+          <div
+            key={p.id}
+            className={`send-tab ${i === safeIndex ? "active" : ""}`}
+            onClick={() => setActiveIndex(i)}
+          >
+            <span className="send-tab-name">{p.name}</span>
+            {pages.length > 1 && (
+              <button
+                className="send-tab-close"
+                title="删除此页"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removePage(i);
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+        <button className="send-tab-add" title="新增页" onClick={addPage}>
+          ＋
+        </button>
+        <button className="send-tab-clear" title="清空当前页" onClick={clearPage}>
+          清空
+        </button>
+      </div>
+
       <div className="send-head">
         <div className="segmented small" role="radiogroup" aria-label="发送方式">
           <button
@@ -207,7 +296,7 @@ export function SendPanel() {
           className="send-textarea"
           wrap="off"
           value={payload}
-          onChange={(e) => setPayload(e.target.value)}
+          onChange={(e) => setCurrentContent(e.target.value)}
           onScroll={syncScroll}
           placeholder={"每行一条命令，发送时自动补回车。\n例如：\nls -l /dev | grep net\ndf -h"}
           spellCheck={false}

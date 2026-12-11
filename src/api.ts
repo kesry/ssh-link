@@ -65,3 +65,9 @@ export function onSessionStatus(
     (e) => cb(e.payload.id, e.payload.status, e.payload.message),
   );
 }
+
+export function onSessionCwd(cb: (id: string, cwd: string) => void): Promise<UnlistenFn> {
+  return listen<{ id: string; cwd: string }>("session:cwd", (e) =>
+    cb(e.payload.id, e.payload.cwd),
+  );
+}

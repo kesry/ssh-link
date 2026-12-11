@@ -775,6 +775,69 @@ body.resizing .splitter::after {
   min-height: 0;
 }
 
+.send-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px 0;
+  overflow-x: auto;
+}
+
+.send-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px 7px 0 0;
+  border: 1px solid var(--border-subtle);
+  border-bottom: none;
+  background: var(--bg-elev-2);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.send-tab.active {
+  background: var(--bg-elev);
+  color: var(--text);
+  border-top-color: var(--accent);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.send-tab-close {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+}
+
+.send-tab-close:hover {
+  color: var(--danger);
+}
+
+.send-tab-add,
+.send-tab-clear {
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elev-2);
+  color: var(--text-dim);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.send-tab-add:hover,
+.send-tab-clear:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .send-head {
   flex: none;
   display: flex;
@@ -1108,6 +1171,24 @@ body.resizing .splitter::after {
   opacity: 0.5;
 }
 
+.status-endpoint {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-endpoint:hover .status-port {
+  display: inline;
+}
+
+.status-port {
+  display: none;
+  color: var(--text-dim);
+  font-family: monospace;
+  font-size: 11.5px;
+}
+
 .rx {
   color: var(--green);
 }
@@ -1360,8 +1441,12 @@ body.resizing .splitter::after {
   gap: 6px;
   padding: 4px 8px;
   border-radius: 6px;
-  cursor: default;
+  cursor: grab;
   font-size: 12.5px;
+}
+
+.tree-host:active {
+  cursor: grabbing;
 }
 
 .tree-host:hover {
@@ -1801,6 +1886,35 @@ body.resizing .splitter::after {
   color: var(--text-dim);
   font-size: 11px;
   white-space: nowrap;
+}
+
+.lsblk-node {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lsblk-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-family: monospace;
+}
+
+.lsblk-name {
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.lsblk-mount {
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.lsblk-line .lsblk-mount::before {
+  content: "↦ ";
+  color: var(--text-dim);
 }
 
 .dropdown-value.placeholder {

@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import type { SessionInfo } from "../types";
 import { formatClock } from "../format";
 import { useStore } from "../store";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+
+/** Format host:port, wrapping IPv6 literals in brackets. */
+function hostPort(host: string, port: number): string {
+  const h = host.includes(":") ? `[${host}]` : host;
+  return `${h}:${port}`;
+}
 
 export function StatusBar({
   session,
@@ -25,6 +32,12 @@ export function StatusBar({
   const connected = session?.status === "connected";
   const pct = transfer && transfer.total > 0 ? (transfer.done / transfer.total) * 100 : 0;
 
+  const copyEndpoint = () => {
+    if (!session) return;
+    const target = hostPort(session.host, session.port);
+    writeText(target).catch(() => void navigator.clipboard.writeText(target).catch(() => undefined));
+  };
+
   return (
     <footer className="status-bar">
       <div className="status-left">
@@ -33,8 +46,13 @@ export function StatusBar({
         {session && (
           <>
             <span className="status-sep">·</span>
-            <span>
-              {session.user}@{session.host} · {session.host}:{session.port}
+            <span
+              className="status-endpoint"
+              title={`点击复制 ${hostPort(session.host, session.port)}`}
+              onClick={copyEndpoint}
+            >
+              {session.name}
+              <span className="status-port">{hostPort(session.host, session.port)}</span>
             </span>
           </>
         )}

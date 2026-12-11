@@ -58,6 +58,9 @@ pub fn run() {
                                 serde_json::json!({ "id": id, "status": status.as_str(), "message": message }),
                             );
                         }
+                        SessionEvent::Cwd { id, cwd } => {
+                            let _ = handle.emit("session:cwd", serde_json::json!({ "id": id, "cwd": cwd }));
+                        }
                     }
                 }
             });

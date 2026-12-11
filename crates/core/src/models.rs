@@ -247,6 +247,19 @@ pub struct Metrics {
     pub disks: Vec<DiskInfo>,
     /// Physical disks and their partitions.
     pub disks_tree: Vec<PhysicalDisk>,
+    /// Raw `lsblk` tree output (NAME/SIZE/MOUNTPOINT per line), for the disk card.
+    pub lsblk: Vec<LsblkRow>,
+}
+
+/// One `lsblk` row (tree ordering preserved via depth).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LsblkRow {
+    pub name: String,
+    pub size: u64,
+    pub mountpoint: Option<String>,
+    /// Nesting depth (number of leading "└─"/"├─" ancestors).
+    pub depth: usize,
 }
 
 /// One network interface's current rates.
