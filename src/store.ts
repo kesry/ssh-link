@@ -505,9 +505,21 @@ export const useStore = create<AppState>()((set, get) => ({
   setActive: (id) => set({ activeId: id }),
 
   updateSessionStatus: (id, status, message) =>
-    set((s) => ({
-      sessions: s.sessions.map((x) => (x.id === id ? { ...x, status, message } : x)),
-    })),
+    set((s) => {
+      const sessions = s.sessions.map((x) => (x.id === id ? { ...x, status, message } : x));
+      // A dead session must not leave stale system/directory data behind.
+      if (status === "closed" || status === "error") {
+        return {
+          sessions,
+          metrics: null,
+          latencyMs: 0,
+          dirCache: {},
+          currentPath: "/",
+          shellCwd: "",
+        };
+      }
+      return { sessions };
+    }),
 
   removeSession: (id) =>
     set((s) => {
@@ -635,8 +647,18 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   refreshMetrics: async () => {
-    const { activeId } = get();
-    if (!activeId) return;
+    const { activeId, sessions, metrics } = get();
+    if (!activeId) {
+      if (metrics) set({ metrics: null, latencyMs: 0 });
+      return;
+    }
+    // Disconnected/closed tabs keep their id — never leave stale numbers on
+    // the right-hand panel.
+    const active = sessions.find((x) => x.id === activeId);
+    if (!active || active.status !== "connected") {
+      if (metrics) set({ metrics: null, latencyMs: 0 });
+      return;
+    }
     try {
       const t0 = performance.now();
       const m = await api.sessionMetrics(activeId);

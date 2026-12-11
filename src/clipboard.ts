@@ -1,15 +1,26 @@
+import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 
 /**
  * Clipboard helpers with layered fallbacks.
  *
- * Tauri's clipboard plugin is the primary path; when it is unavailable (missing
- * permission, non-Tauri context) we fall back to the async Clipboard API and
- * finally to a hidden textarea + execCommand, which still works in WebKitGTK.
+ * Order: our own Rust command (talks to GTK directly, no JS permission layer) →
+ * the Tauri clipboard plugin JS API → the async Clipboard API → a hidden
+ * textarea + execCommand. WebKitGTK is picky, so every layer matters.
  */
+
+const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export async function copyText(text: string): Promise<boolean> {
   if (!text) return false;
+  if (inTauri) {
+    try {
+      await invoke("clipboard_write", { text });
+      return true;
+    } catch {
+      /* try next strategy */
+    }
+  }
   try {
     await writeText(text);
     return true;
@@ -42,6 +53,14 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export async function readClipboard(): Promise<string> {
+  if (inTauri) {
+    try {
+      const t = await invoke<string>("clipboard_read");
+      if (t) return t;
+    } catch {
+      /* try next strategy */
+    }
+  }
   try {
     const t = await readText();
     if (t) return t;

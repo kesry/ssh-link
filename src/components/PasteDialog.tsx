@@ -80,7 +80,9 @@ export function PasteDialog({ text, onPaste, onSendLines, onClose }: PastePayloa
 
         <div className="dialog-body paste-body">
           <div className="paste-meta">
-            文本: {lines} 行, {chars} 个字符
+            {chars === 0
+              ? "无法读取系统剪贴板，请在下方输入框中直接粘贴（Ctrl+V）后再发送。"
+              : `文本: ${lines} 行, ${chars} 个字符`}
           </div>
           <textarea
             ref={areaRef}

@@ -351,3 +351,21 @@ pub fn read_recording(path: String) -> Result<String, String> {
 pub fn delete_recording(path: String) -> Result<(), String> {
     std::fs::remove_file(&path).map_err(|e| format!("删除录屏失败：{e}"))
 }
+
+/// Write text straight to the OS clipboard from the Rust side.
+#[tauri::command]
+pub fn clipboard_write(app: tauri::AppHandle, text: String) -> Result<(), String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| format!("写入剪贴板失败：{e}"))
+}
+
+/// Read text from the OS clipboard from the Rust side.
+#[tauri::command]
+pub fn clipboard_read(app: tauri::AppHandle) -> Result<String, String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard()
+        .read_text()
+        .map_err(|e| format!("读取剪贴板失败：{e}"))
+}

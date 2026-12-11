@@ -97,6 +97,8 @@ pub fn run() {
             commands::list_recordings,
             commands::read_recording,
             commands::delete_recording,
+            commands::clipboard_write,
+            commands::clipboard_read,
             commands::password_state,
             commands::set_password,
             commands::unlock_hosts,

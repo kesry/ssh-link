@@ -97,6 +97,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [pasteText, setPasteText] = useState<string | null>(null);
+  /** Last non-empty selection, captured continuously (menus can clear it). */
+  const lastSelectionRef = useRef("");
 
   useEffect(() => {
     const close = () => setMenu(null);
@@ -117,6 +119,9 @@ export function TerminalView({ session }: { session: SessionInfo }) {
         searchRegistry.delete(prev);
         searchRegistry.set(sessionId, search);
       }
+      // Start the reconnected session on a fresh line so its banner does not
+      // run into the tail of the previous output.
+      term.write("\r\n\x1b[90m─── 已重新连接 ───\x1b[0m\r\n");
     }
   }, [sessionId]);
 
@@ -166,7 +171,11 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const openPaste = async () => {
     setMenu(null);
     const text = await readClipboard();
-    if (!text) return;
+    if (!text) {
+      // Clipboard unreadable (or empty) → let the user paste into the dialog.
+      setPasteText("");
+      return;
+    }
     if (countLines(text) > 1) {
       setPasteText(text);
       return;
@@ -174,8 +183,21 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     sendText(text);
   };
 
+  /** Run a menu action on mousedown so it can never be eaten by focus changes. */
+  const runMenuAction = (e: React.MouseEvent, action: () => void) => {
+    e.preventDefault();
+    e.stopPropagation();
+    action();
+  };
+
+  /** Write raw bytes straight to the PTY (used by 逐行发送). */
+  const writeRaw = (text: string) => {
+    if (statusRef.current === "closed" || statusRef.current === "error") return;
+    void api.sessionWrite(idRef.current, new TextEncoder().encode(text));
+  };
+
   const doCopy = () => {
-    const sel = termRef.current?.getSelection();
+    const sel = termRef.current?.getSelection() || lastSelectionRef.current;
     if (sel) void copyText(sel);
     setMenu(null);
   };
@@ -239,6 +261,10 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     termRef.current = term;
 
     let disposed = false;
+    const selSub = term.onSelectionChange(() => {
+      const sel = term.getSelection();
+      if (sel) lastSelectionRef.current = sel;
+    });
     const dataSub = term.onData((data) => {
       // A disconnected tab reconnects when the user presses Enter.
       if (statusRef.current === "closed" || statusRef.current === "error") {
@@ -279,6 +305,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
 
     return () => {
       disposed = true;
+      selSub.dispose();
       dataSub.dispose();
       ro.disconnect();
       unlisteners.forEach((fn) => fn());
@@ -383,19 +410,23 @@ export function TerminalView({ session }: { session: SessionInfo }) {
           className="ctx-menu"
           data-menu="term-ctx"
           style={{ left: menu.x, top: menu.y }}
+          onMouseDown={(e) => {
+            // Keep focus + selection intact and stop the global menu closer.
+            e.stopPropagation();
+          }}
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="ctx-item" onClick={doCopy}>
+          <div className="ctx-item" onMouseDown={(e) => runMenuAction(e, doCopy)}>
             复制<span className="ctx-key">Ctrl+C</span>
           </div>
-          <div className="ctx-item" onClick={() => void openPaste()}>
+          <div className="ctx-item" onMouseDown={(e) => runMenuAction(e, () => void openPaste())}>
             粘贴<span className="ctx-key">Ctrl+V</span>
           </div>
           <div className="ctx-sep" />
-          <div className="ctx-item" onClick={doSelectAll}>
+          <div className="ctx-item" onMouseDown={(e) => runMenuAction(e, doSelectAll)}>
             全选<span className="ctx-key">Ctrl+A</span>
           </div>
-          <div className="ctx-item" onClick={doClear}>
+          <div className="ctx-item" onMouseDown={(e) => runMenuAction(e, doClear)}>
             清屏<span className="ctx-key">Ctrl+L</span>
           </div>
         </div>
@@ -406,10 +437,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
           onPaste={(text) => sendText(text)}
           onSendLines={(lines) => {
             lines.forEach((line, i) => {
-              window.setTimeout(() => {
-                const term = termRef.current;
-                if (term) term.paste(line + "\r");
-              }, i * 60);
+              window.setTimeout(() => writeRaw(line + "\r"), i * 60);
             });
           }}
           onClose={() => setPasteText(null)}
