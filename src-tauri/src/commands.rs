@@ -207,20 +207,21 @@ pub fn list_serial_ports() -> Result<Vec<String>, String> {
 
 /// Save a recorded asciicast (.cast) file via a native save dialog.
 #[tauri::command]
-pub async fn save_recording(
-    app: tauri::AppHandle,
-    content: String,
-) -> Result<String, String> {
+pub async fn save_recording(app: tauri::AppHandle, content: String) -> Result<String, String> {
     use tauri_plugin_dialog::DialogExt;
-    let path = app
+    let picked = app
         .dialog()
         .file()
         .set_file_name("ssh-link_session.cast")
         .add_filter("asciicast", &["cast"])
         .blocking_save_file();
-    let Some(path) = path else {
+    let Some(picked) = picked else {
         return Err("cancelled".into());
     };
-    std::fs::write(path.as_path(), content).map_err(|e| format!("写入失败：{e}"))?;
-    Ok(path.as_path().to_string_lossy().into_owned())
+    // A URL (e.g. some remote-mounted save locations) can't be written directly.
+    let Some(path) = picked.as_path() else {
+        return Err("无效的保存路径".into());
+    };
+    std::fs::write(path, content).map_err(|e| format!("写入失败：{e}"))?;
+    Ok(path.to_string_lossy().into_owned())
 }
