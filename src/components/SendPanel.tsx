@@ -195,36 +195,6 @@ export function SendPanel() {
 
   return (
     <div className="send-panel">
-      <div className="send-tabs">
-        {pages.map((p, i) => (
-          <div
-            key={p.id}
-            className={`send-tab ${i === safeIndex ? "active" : ""}`}
-            onClick={() => setActiveIndex(i)}
-          >
-            <span className="send-tab-name">{p.name}</span>
-            {pages.length > 1 && (
-              <button
-                className="send-tab-close"
-                title="删除此页"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removePage(i);
-                }}
-              >
-                ×
-              </button>
-            )}
-          </div>
-        ))}
-        <button className="send-tab-add" title="新增页" onClick={addPage}>
-          ＋
-        </button>
-        <button className="send-tab-clear" title="清空当前页" onClick={clearPage}>
-          清空
-        </button>
-      </div>
-
       <div className="send-head">
         <div className="segmented small" role="radiogroup" aria-label="发送方式">
           <button
@@ -277,6 +247,36 @@ export function SendPanel() {
           目标：当前会话
           {total > 0 && ` · ${sentCount}/${total} 行`}
         </span>
+      </div>
+
+      <div className="send-tabs">
+        {pages.map((p, i) => (
+          <div
+            key={p.id}
+            className={`send-tab ${i === safeIndex ? "active" : ""}`}
+            onClick={() => setActiveIndex(i)}
+          >
+            <span className="send-tab-name">{p.name}</span>
+            {pages.length > 1 && (
+              <button
+                className="send-tab-close"
+                title="删除此页"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removePage(i);
+                }}
+              >
+                ×
+              </button>
+            )}
+          </div>
+        ))}
+        <button className="send-tab-add" title="新增页" onClick={addPage}>
+          ＋
+        </button>
+        <button className="send-tab-clear" title="清空当前页" onClick={clearPage}>
+          清空
+        </button>
       </div>
 
       <div className="send-editor">

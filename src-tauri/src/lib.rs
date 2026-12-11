@@ -91,6 +91,7 @@ pub fn run() {
             commands::sftp_mkdir,
             commands::session_metrics,
             commands::list_serial_ports,
+            commands::app_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

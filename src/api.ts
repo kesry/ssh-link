@@ -43,6 +43,7 @@ export const api = {
   sftpMkdir: (id: string, path: string) => invoke<void>("sftp_mkdir", { id, path }),
   sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
   listSerialPorts: () => invoke<string[]>("list_serial_ports"),
+  appVersion: () => invoke<string>("app_version"),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {

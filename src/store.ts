@@ -11,7 +11,7 @@ import type {
 
 export type Theme = "dark" | "light";
 
-export type SettingsTab = "storage" | "general" | "host";
+export type SettingsTab = "storage" | "general" | "host" | "about";
 
 export interface TransferState {
   active: boolean;
@@ -62,6 +62,8 @@ interface AppState {
   rightWidth: number;
   hostsHeight: number;
   sendHeight: number;
+  notices: string[];
+  seenPorts: string[];
 
   init: () => Promise<void>;
   refreshHosts: () => Promise<void>;
@@ -107,6 +109,9 @@ interface AppState {
   openHostDialog: (host?: HostConfig, preset?: { group?: string; kind?: "ssh" | "serial" }) => void;
   closeHostDialog: () => void;
   moveHostToGroup: (hostId: string, group: string) => Promise<void>;
+  createGroup: (name: string) => Promise<void>;
+  scanSerialPorts: () => Promise<void>;
+  clearNotices: () => void;
 }
 
 const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
@@ -174,6 +179,8 @@ export const useStore = create<AppState>()((set, get) => ({
   rightWidth: savedLayout.rightWidth ?? 300,
   hostsHeight: savedLayout.hostsHeight ?? defaultHostsHeight,
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
+  notices: [],
+  seenPorts: [],
 
   init: async () => {
     const [settings, hosts, sessions] = await Promise.all([
@@ -487,6 +494,57 @@ export const useStore = create<AppState>()((set, get) => ({
     await api.saveHost(clean);
     await get().refreshHosts();
   },
+
+  createGroup: async (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    // A group with no hosts is just a label; create a placeholder by saving an
+    // empty host with that group (kept hidden by the UI), or persist in settings.
+    // Simplest: groups only exist when they contain hosts, so creating an empty
+    // group is a no-op unless we store it. We store group names in localStorage.
+    const groups = new Set<string>(JSON.parse(localStorage.getItem("ssh-link-groups") || "[]"));
+    groups.add(trimmed);
+    localStorage.setItem("ssh-link-groups", JSON.stringify([...groups]));
+    await get().refreshHosts();
+  },
+
+  scanSerialPorts: async () => {
+    const { seenPorts, hosts } = get();
+    const ports = await api.listSerialPorts().catch(() => [] as string[]);
+    const fresh = ports.filter((p) => !seenPorts.includes(p));
+    if (fresh.length > 0) {
+      const notices = fresh.map((p) => `检测到新串口：${p}`);
+      set({ seenPorts: ports, notices: [...get().notices, ...notices] });
+      // Auto-add discovered serial ports to the 串口 group (kind=serial, no group).
+      for (const p of fresh) {
+        if (hosts.some((h) => h.serialPort === p)) continue;
+        const host: HostConfig = {
+          id: "",
+          name: p,
+          group: "",
+          kind: "serial",
+          host: "",
+          port: 22,
+          username: "",
+          auth: { type: "agent" },
+          terminal: "xterm-256color",
+          keepaliveInterval: get().settings.keepaliveInterval,
+          notes: "",
+          serialPort: p,
+          baudRate: 115200,
+          dataBits: 8,
+          parity: "none",
+          stopBits: 1,
+        };
+        await api.saveHost(host);
+      }
+      await get().refreshHosts();
+    } else {
+      set({ seenPorts: ports });
+    }
+  },
+
+  clearNotices: () => set({ notices: [] }),
 }));
 
 /** Persist the resizable-panel sizes so a restart keeps the user's layout. */

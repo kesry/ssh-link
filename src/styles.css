@@ -151,6 +151,65 @@ button {
   margin: 0 4px;
 }
 
+.notice-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.notice-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 5px var(--danger);
+}
+
+.notice-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  min-width: 220px;
+  max-width: 320px;
+}
+
+.about-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.about-logo {
+  font-size: 18px;
+  font-weight: 700;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.about-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.about-row span {
+  color: var(--text-dim);
+  min-width: 70px;
+}
+
+.about-row a {
+  color: var(--accent);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.about-row a:hover {
+  text-decoration: underline;
+}
+
 /* ---------- Connection bar ---------- */
 .connbar {
   flex: none;

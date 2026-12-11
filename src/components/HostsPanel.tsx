@@ -21,16 +21,21 @@ export function HostsPanel() {
     removeHost,
     testHost,
     moveHostToGroup,
+    createGroup,
     settings,
     openSettings,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   useEffect(() => {
-    const close = () => setMenu(null);
+    const close = () => {
+      setMenu(null);
+      setPanelMenu(null);
+    };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, []);
@@ -57,13 +62,16 @@ export function HostsPanel() {
   }
 
   // Ordered list of sections: built-in 未分组 / 串口 / custom groups.
+  // Empty groups created by the user are kept in localStorage and shown too.
+  const savedGroups: string[] = JSON.parse(localStorage.getItem("ssh-link-groups") || "[]");
+  const allGroupNames = new Set<string>([...customGroups.keys(), ...savedGroups]);
   const sections: Array<{ key: string; title: string; list: HostConfig[]; builtin: boolean }> = [
     { key: GROUP_UNGROUPED, title: "未分组", list: ungrouped, builtin: true },
     { key: GROUP_SERIAL, title: "串口", list: ungroupedSerial, builtin: true },
-    ...[...customGroups.entries()].map(([group, list]) => ({
+    ...[...allGroupNames].map((group) => ({
       key: group,
       title: group,
-      list,
+      list: customGroups.get(group) ?? [],
       builtin: false,
     })),
   ];
@@ -82,10 +90,10 @@ export function HostsPanel() {
     }
   };
 
-  const onDropToGroup = (section: { key: string; builtin: boolean }) => {
+  const onDropToGroup = (e: React.DragEvent, section: { key: string; builtin: boolean }) => {    e.preventDefault();
     setDropTarget(null);
-    const id = dragId;
     setDragId(null);
+    const id = dragId || e.dataTransfer.getData("text/plain");
     if (!id) return;
     // Dragging into 未分组/串口 clears the group; custom groups set it.
     const targetGroup = section.builtin ? "" : section.key;
@@ -142,7 +150,13 @@ export function HostsPanel() {
           ＋
         </button>
       </div>
-      <div className="hosts-body">
+      <div
+        className="hosts-body"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setPanelMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
         {hosts.length === 0 && <div className="hosts-empty">暂无保存的主机</div>}
 
         {sections.map((section) => {
@@ -153,10 +167,11 @@ export function HostsPanel() {
               key={section.key}
               onDragOver={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
                 setDropTarget(section.key);
               }}
               onDragLeave={() => setDropTarget((t) => (t === section.key ? null : t))}
-              onDrop={() => onDropToGroup(section)}
+              onDrop={(e) => onDropToGroup(e, section)}
             >
               <div
                 className="tree-group-head"
@@ -190,6 +205,35 @@ export function HostsPanel() {
           );
         })}
       </div>
+
+      {panelMenu && (
+        <div
+          className="ctx-menu"
+          style={{ left: panelMenu.x, top: panelMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div
+            className="ctx-item"
+            onClick={() => {
+              setPanelMenu(null);
+              if (canConnect) openHostDialog();
+              else openSettings("storage");
+            }}
+          >
+            创建主机
+          </div>
+          <div
+            className="ctx-item"
+            onClick={() => {
+              setPanelMenu(null);
+              const name = window.prompt("分组名称");
+              if (name && name.trim()) void createGroup(name);
+            }}
+          >
+            创建分组
+          </div>
+        </div>
+      )}
 
       {menu && (
         <div

@@ -45,11 +45,19 @@ export default function App() {
     setRightWidth,
     setHostsHeight,
     setSendHeight,
+    scanSerialPorts,
   } = store;
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Serial port auto-scan: baseline once on start, then poll for new ports.
+  useEffect(() => {
+    void scanSerialPorts();
+    const t = setInterval(() => void scanSerialPorts(), 4000);
+    return () => clearInterval(t);
+  }, [scanSerialPorts]);
 
   // Suppress the light, GTK-themed native webview menu everywhere; the app
   // draws its own theme-aware context menus.

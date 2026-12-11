@@ -14,6 +14,11 @@ pub fn get_settings(store: State<'_, Store>) -> SettingsView {
 }
 
 #[tauri::command]
+pub fn app_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[tauri::command]
 pub fn save_settings(
     store: State<'_, Store>,
     settings: SettingsView,

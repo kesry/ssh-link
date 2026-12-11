@@ -4367,7 +4367,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-link"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4384,7 +4384,7 @@ dependencies = [
 
 [[package]]
 name = "ssh-link-core"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.22.1",

@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useStore, type SettingsTab } from "../store";
 import type { Settings } from "../types";
+import { api } from "../api";
 import { Dropdown } from "./Dropdown";
+
+const AUTHOR = "kesry";
+const CONTACT = "2011939212@qq.com";
+const PROJECT_URL = "https://github.com/kesry/ssh-link";
 
 const FONT_PRESETS: Array<{ name: string; value: string }> = [
   { name: "JetBrains Mono", value: "'JetBrains Mono', Menlo, Consolas, monospace" },
@@ -21,6 +26,11 @@ export function SettingsDialog() {
   const [tab, setTab] = useState<SettingsTab>(settingsTab);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  const [version, setVersion] = useState("");
+
+  useEffect(() => {
+    void api.appVersion().then(setVersion).catch(() => setVersion(""));
+  }, []);
 
   useEffect(() => setForm(settings), [settings]);
 
@@ -62,6 +72,22 @@ export function SettingsDialog() {
     ? form.fontFamily
     : "";
 
+  const checkUpdate = async () => {
+    setError("");
+    try {
+      const res = await fetch("https://api.github.com/repos/kesry/ssh-link/releases/latest");
+      const data = await res.json();
+      const latest = data?.tag_name ?? "";
+      if (latest && version && latest !== `v${version}`) {
+        window.alert(`发现新版本 ${latest}（当前 v${version}）\n\n请前往项目地址下载。`);
+      } else {
+        window.alert(`已是最新版本（v${version}）。`);
+      }
+    } catch (e) {
+      setError(`检查更新失败：${String(e)}`);
+    }
+  };
+
   return (
     <div className="dialog-backdrop" onMouseDown={closeSettings}>
       <div className="dialog settings-dialog" onMouseDown={(e) => e.stopPropagation()}>
@@ -85,6 +111,9 @@ export function SettingsDialog() {
             </button>
             <button className={tab === "host" ? "active" : ""} onClick={() => setTab("host")}>
               🖥 主机
+            </button>
+            <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}>
+              ℹ 关于
             </button>
           </nav>
 
@@ -177,6 +206,33 @@ export function SettingsDialog() {
                   onChange={(e) => set("keepaliveInterval", Number(e.target.value) || 0)}
                 />
               </label>
+            )}
+
+            {tab === "about" && (
+              <div className="about-panel">
+                <div className="about-logo">⚡ SSH LINK</div>
+                <div className="about-row">
+                  <span>当前版本</span>
+                  <b>v{version || "—"}</b>
+                </div>
+                <div className="about-row">
+                  <span>项目地址</span>
+                  <a href={PROJECT_URL} target="_blank" rel="noreferrer">
+                    {PROJECT_URL}
+                  </a>
+                </div>
+                <div className="about-row">
+                  <span>作者</span>
+                  <b>{AUTHOR}</b>
+                </div>
+                <div className="about-row">
+                  <span>联系方式</span>
+                  <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
+                </div>
+                <button className="btn" onClick={() => void checkUpdate()}>
+                  检查更新
+                </button>
+              </div>
             )}
           </div>
         </div>

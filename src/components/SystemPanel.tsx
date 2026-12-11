@@ -203,10 +203,29 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
       b.some((r) => r.mountpoint === "/" || r.name === "root");
     blocks.sort((a, b) => (isRoot(a) ? -1 : isRoot(b) ? 1 : 0));
 
+    // Keep only mounted rows and their ancestors (drop unmounted partitions).
+    const visible = (block: typeof rows): typeof rows => {
+      const keep = new Set<number>();
+      block.forEach((r, i) => {
+        if (!r.mountpoint) return;
+        keep.add(i);
+        let target = r.depth - 1;
+        for (let j = i - 1; j >= 0 && target >= 0; j--) {
+          if (block[j].depth === target) {
+            keep.add(j);
+            target--;
+          }
+        }
+      });
+      return block.filter((_, i) => keep.has(i));
+    };
+
     return (
       <>
         {blocks.map((block, bi) => {
-          const head = block[0];
+          const shown = visible(block);
+          if (shown.length === 0) return null;
+          const head = shown[0];
           const headName = head?.name ?? `disk${bi}`;
           return (
             <div className="disk-group" key={headName}>
@@ -218,7 +237,7 @@ function renderDisks(m: NonNullable<ReturnType<typeof useStore.getState>["metric
                   <span className="disk-group-size">{formatBytes(head.size)}</span>
                 ) : null}
               </div>
-              {block.map((r, ri) => {
+              {shown.slice(1).map((r, ri) => {
                 const df = r.mountpoint ? dfByMount.get(r.mountpoint) : undefined;
                 return (
                   <div className="lsblk-node" key={`${r.name}-${ri}`}>
