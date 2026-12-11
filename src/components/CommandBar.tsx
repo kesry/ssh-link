@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { api } from "../api";
 import { useStore, type Snippet } from "../store";
 import { Icon } from "./Icon";
+import { guardCommands } from "../danger";
 import { useExclusiveMenu } from "../useExclusiveMenu";
 
 /** Command bar with command history and saved quick commands. */
@@ -22,12 +23,18 @@ export function CommandBar() {
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const run = (text: string) => {
+    // Never fire a bare Enter when there is nothing typed.
     if (!activeId || !text.trim()) return;
-    void api.sessionWrite(activeId, new TextEncoder().encode(text + "\n"));
-    addHistory(text);
+    const sessionId = activeId;
     setCmd("");
     setHistIdx(-1);
     setPanel(null);
+    void (async () => {
+      const outcome = await guardCommands([text]);
+      if (!outcome.proceed) return;
+      void api.sessionWrite(sessionId, new TextEncoder().encode(text + "\n"));
+      addHistory(text);
+    })();
   };
 
   const send = () => run(cmd);

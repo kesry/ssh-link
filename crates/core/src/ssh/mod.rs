@@ -237,7 +237,7 @@ async fn open_channel(handle: &SharedHandle) -> Result<russh::Channel<client::Ms
     Ok(channel)
 }
 
-pub(crate) async fn exec_capture(handle: &SharedHandle, command: &str) -> Result<String, String> {
+pub async fn exec_capture(handle: &SharedHandle, command: &str) -> Result<String, String> {
     let mut channel = open_channel(handle).await?;
     channel
         .exec(true, command.as_bytes().to_vec())
@@ -898,6 +898,21 @@ fn parse_lsblk_tree(text: Option<&String>) -> Vec<LsblkRow> {
 }
 
 /// Test TCP reachability of an SSH host and read its banner (no auth).
+/// Run a single command on a host without opening an interactive session.
+/// Used by the MCP server so an AI client can execute commands.
+pub async fn exec_once(host: &HostConfig, command: &str) -> Result<String, String> {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    // Drain events so the sender never blocks; the shell is dropped right away.
+    tokio::spawn(async move { while rx.recv().await.is_some() {} });
+
+    let (handle, channel) = connect_and_shell(host, 120, 30, "mcp-exec", &tx).await?;
+    drop(channel);
+
+    let output = exec_capture(&handle, command).await;
+    let _ = handle.lock().await.disconnect(Disconnect::ByApplication, "", "en").await;
+    output
+}
+
 pub async fn test_connection(host: &HostConfig) -> Result<String, String> {
     use tokio::io::AsyncReadExt;
 

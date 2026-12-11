@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import type { McpStatus } from "../types";
+import { loadAiConfig, saveAiConfig, type AiConfig } from "../aiGuard";
+import { themedAlert } from "../dialog";
+import { Icon } from "./Icon";
+
+const DURATIONS: { label: string; minutes: number }[] = [
+  { label: "15 分钟", minutes: 15 },
+  { label: "1 小时", minutes: 60 },
+  { label: "8 小时", minutes: 480 },
+  { label: "24 小时", minutes: 1440 },
+];
+
+function formatRemaining(until: number): string {
+  const ms = until - Date.now();
+  if (ms <= 0) return "已过期";
+  const total = Math.floor(ms / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0 ? `${h} 小时 ${m} 分` : m > 0 ? `${m} 分 ${s} 秒` : `${s} 秒`;
+}
+
+/** MCP authorization + optional AI model configuration. */
+export function AiSettings() {
+  const [status, setStatus] = useState<McpStatus | null>(null);
+  const [port, setPort] = useState(8642);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [ai, setAi] = useState<AiConfig>(() => loadAiConfig());
+
+  const refresh = () => {
+    void api.mcpStatus().then((s) => {
+      setStatus(s);
+      if (s.port) setPort(s.port);
+    });
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  // Live countdown for the authorization.
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((v) => v + 1), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const authorize = async (minutes: number) => {
+    setBusy(true);
+    try {
+      const s = await api.mcpAuthorize(minutes, port);
+      setStatus(s);
+    } catch (e) {
+      void themedAlert("MCP 授权", String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async () => {
+    setBusy(true);
+    try {
+      setStatus(await api.mcpStop());
+    } catch (e) {
+      void themedAlert("MCP 授权", String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateAi = (patch: Partial<AiConfig>) => {
+    const next = { ...ai, ...patch };
+    setAi(next);
+    saveAiConfig(next);
+  };
+
+  const endpointUrl = `http://127.0.0.1:${status?.port || port}/mcp`;
+  const authorized = Boolean(status && status.authorizedUntil > Date.now());
+
+  return (
+    <>
+      <h3 className="settings-subtitle">
+        <Icon name="plug" size={13} /> MCP 服务器（供 AI 客户端调用）
+      </h3>
+      <p className="settings-hint">
+        开启后本机 AI 客户端可通过 MCP 使用你在 ssh-link 中已保存的设备。授权有有效期，
+        到期自动失效；所有命令都会经过危险命令拦截与敏感信息脱敏。
+      </p>
+
+      <div className="field">
+        <span>监听端口</span>
+        <div className="field-inline">
+          <input
+            className="text-input narrow"
+            type="number"
+            min={1024}
+            max={65535}
+            value={port}
+            onChange={(e) => setPort(Number(e.target.value) || 8642)}
+          />
+          <span className={`mcp-state ${status?.running ? "on" : ""}`}>
+            {status?.running ? "运行中" : "未运行"}
+          </span>
+        </div>
+      </div>
+
+      <div className="field">
+        <span>服务地址</span>
+        <div className="field-inline">
+          <code className="mcp-url" data-tick={tick}>
+            {endpointUrl}
+          </code>
+          <button
+            className="btn ghost small"
+            onClick={() => void navigator.clipboard?.writeText(endpointUrl)}
+          >
+            复制
+          </button>
+        </div>
+      </div>
+
+      <div className="field">
+        <span>授权时长</span>
+        <div className="field-inline wrap">
+          {DURATIONS.map((d) => (
+            <button
+              key={d.minutes}
+              className="btn small"
+              disabled={busy}
+              onClick={() => void authorize(d.minutes)}
+            >
+              授权 {d.label}
+            </button>
+          ))}
+          <button className="btn ghost small" disabled={busy || !status?.running} onClick={() => void stop()}>
+            停止服务
+          </button>
+        </div>
+      </div>
+
+      <div className="field">
+        <span>当前状态</span>
+        <div className="field-inline">
+          <span className={`mcp-badge ${authorized ? "on" : "off"}`}>
+            {authorized
+              ? `已授权，剩余 ${formatRemaining(status!.authorizedUntil)}`
+              : "未授权"}
+          </span>
+        </div>
+      </div>
+
+      <h3 className="settings-subtitle">
+        <Icon name="activity" size={13} /> AI 危险命令检测（可选）
+      </h3>
+      <p className="settings-hint">
+        不配置时仅使用内置规则检测（始终生效）。配置后，命令行会先脱敏再交给模型判断风险，
+        最终采用「规则」与「模型」中更严格的结果；模型不可用时自动回退到规则。
+      </p>
+
+      <div className="field">
+        <span>启用 AI 检测</span>
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={ai.enabled}
+            onChange={(e) => updateAi({ enabled: e.target.checked })}
+          />
+          <span className="switch-hint">
+            {ai.enabled ? "已启用（需要下方接口与模型）" : "未启用，仅使用本地规则"}
+          </span>
+        </label>
+      </div>
+
+      <div className="field">
+        <span>接口地址</span>
+        <input
+          className="text-input"
+          placeholder="https://api.openai.com/v1"
+          value={ai.endpoint}
+          onChange={(e) => updateAi({ endpoint: e.target.value })}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="field">
+        <span>模型名称</span>
+        <input
+          className="text-input"
+          placeholder="gpt-4o-mini / qwen2.5-7b-instruct …"
+          value={ai.model}
+          onChange={(e) => updateAi({ model: e.target.value })}
+          spellCheck={false}
+        />
+      </div>
+
+      <div className="field">
+        <span>API Key</span>
+        <input
+          className="text-input"
+          type="password"
+          placeholder="仅保存在本机，不会上传"
+          value={ai.apiKey}
+          onChange={(e) => updateAi({ apiKey: e.target.value })}
+          spellCheck={false}
+        />
+      </div>
+    </>
+  );
+}

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
-import { themedConfirm } from "../dialog";
+import { themedAlert, themedConfirm } from "../dialog";
 import { Icon } from "./Icon";
+import { guardCommands } from "../danger";
 
 const LINE_HEIGHT = 20;
 const STORAGE_KEY = "ssh-link-send-pages";
@@ -76,7 +77,10 @@ export function SendPanel() {
   }, [pages, safeIndex, mode, intervalSec]);
 
   const lines = useMemo(
-    () => (mode === "hex" ? [payload] : payload.split("\n")),
+    () =>
+      mode === "hex"
+        ? [payload]
+        : payload.split("\n").filter((l) => l.trim() !== ""),
     [payload, mode],
   );
   const total = lines.length;
@@ -178,6 +182,21 @@ export function SendPanel() {
   };
 
   const onSend = () => {
+    if (!activeId) return;
+    // Empty input must not produce an empty carriage return.
+    if (total === 0 || (mode === "hex" ? payload.trim() === "" : lines.every((l) => l.trim() === ""))) {
+      void themedAlert("发送", "当前页面没有可发送的内容。");
+      return;
+    }
+    // Screen the batch before anything is written to the session.
+    void (async () => {
+      const outcome = await guardCommands(lines);
+      if (!outcome.proceed) return;
+      startSending();
+    })();
+  };
+
+  const startSending = () => {
     if (!activeId) return;
     if (!autoMode) {
       // Manual mode: if the previous round fully completed, ask before re-sending.

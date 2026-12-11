@@ -28,6 +28,18 @@ pub struct Settings {
     /// Base64 AES-GCM blob used to verify the password without decrypting hosts.
     #[serde(default)]
     pub password_check: Option<String>,
+    /// Whether the MCP server may run (requires an unexpired authorization).
+    #[serde(default)]
+    pub mcp_enabled: bool,
+    /// Local port the MCP server listens on.
+    #[serde(default = "default_mcp_port")]
+    pub mcp_port: u16,
+    /// Unix epoch milliseconds until which AI/MCP access is authorized.
+    #[serde(default)]
+    pub mcp_authorized_until: i64,
+    /// Run dangerous-command detection for AI/MCP driven commands.
+    #[serde(default = "default_ai_guard")]
+    pub ai_guard: bool,
 }
 
 /// Settings exposed to the UI (the encryption key is never sent to the frontend).
@@ -44,6 +56,14 @@ pub struct SettingsView {
     pub font_size: u32,
     #[serde(default = "default_keepalive")]
     pub keepalive_interval: u64,
+    #[serde(default)]
+    pub mcp_enabled: bool,
+    #[serde(default = "default_mcp_port")]
+    pub mcp_port: u16,
+    #[serde(default)]
+    pub mcp_authorized_until: i64,
+    #[serde(default = "default_ai_guard")]
+    pub ai_guard: bool,
 }
 
 impl Default for Settings {
@@ -57,6 +77,10 @@ impl Default for Settings {
             encryption_key: None,
             password_salt: None,
             password_check: None,
+            mcp_enabled: false,
+            mcp_port: default_mcp_port(),
+            mcp_authorized_until: 0,
+            ai_guard: default_ai_guard(),
         }
     }
 }
@@ -69,6 +93,10 @@ impl Default for SettingsView {
             font_family: default_font_family(),
             font_size: default_font_size(),
             keepalive_interval: default_keepalive(),
+            mcp_enabled: false,
+            mcp_port: default_mcp_port(),
+            mcp_authorized_until: 0,
+            ai_guard: default_ai_guard(),
         }
     }
 }
@@ -96,6 +124,10 @@ impl Settings {
             font_family: self.font_family.clone(),
             font_size: self.font_size,
             keepalive_interval: self.keepalive_interval,
+            mcp_enabled: self.mcp_enabled,
+            mcp_port: self.mcp_port,
+            mcp_authorized_until: self.mcp_authorized_until,
+            ai_guard: self.ai_guard,
         }
     }
 
@@ -105,6 +137,10 @@ impl Settings {
         self.font_family = view.font_family.clone();
         self.font_size = view.font_size;
         self.keepalive_interval = view.keepalive_interval;
+        self.mcp_enabled = view.mcp_enabled;
+        self.mcp_port = view.mcp_port;
+        self.mcp_authorized_until = view.mcp_authorized_until;
+        self.ai_guard = view.ai_guard;
     }
 }
 
@@ -122,4 +158,12 @@ fn default_font_size() -> u32 {
 
 fn default_keepalive() -> u64 {
     30
+}
+
+fn default_mcp_port() -> u16 {
+    8642
+}
+
+fn default_ai_guard() -> bool {
+    true
 }

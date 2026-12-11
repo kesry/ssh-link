@@ -1,6 +1,7 @@
 //! ssh-link desktop shell (Tauri 2).
 
 mod commands;
+mod mcp;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ssh_link_core::{SessionEvent, SessionManager, Store};
@@ -39,6 +40,7 @@ pub fn run() {
 
             app.manage(store);
             app.manage(manager);
+            app.manage(mcp::McpServer::default());
 
             // Bridge core session events to the webview.
             let handle = app.app_handle().clone();
@@ -99,6 +101,10 @@ pub fn run() {
             commands::delete_recording,
             commands::clipboard_write,
             commands::clipboard_read,
+            commands::mcp_status,
+            commands::mcp_start,
+            commands::mcp_stop,
+            commands::mcp_authorize,
             commands::password_state,
             commands::set_password,
             commands::unlock_hosts,

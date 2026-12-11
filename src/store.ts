@@ -11,7 +11,7 @@ import type {
 
 export type Theme = "dark" | "light";
 
-export type SettingsTab = "storage" | "general" | "host" | "about";
+export type SettingsTab = "storage" | "general" | "host" | "ai" | "about";
 
 export interface TransferState {
   active: boolean;
@@ -318,6 +318,10 @@ export const useStore = create<AppState>()((set, get) => ({
     fontFamily: "'JetBrains Mono', Menlo, Consolas, monospace",
     fontSize: 13,
     keepaliveInterval: 30,
+    mcpEnabled: false,
+    mcpPort: 8642,
+    mcpAuthorizedUntil: 0,
+    aiGuard: true,
   },
   settingsOpen: false,
   settingsTab: "storage",

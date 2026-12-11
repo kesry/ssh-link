@@ -1,6 +1,7 @@
 //! ssh-link core: connection profiles, persistence, SSH and serial sessions.
 
 pub mod crypto;
+pub mod guard;
 pub mod models;
 pub mod serial;
 pub mod session;
@@ -8,6 +9,7 @@ pub mod settings;
 pub mod ssh;
 pub mod store;
 
+pub use guard::{analyze_command, redact, CommandRisk, Risk};
 pub use models::{
     AuthMethod, ConnectionKind, DiskInfo, FileEntry, HostConfig, Metrics, SessionInfo,
     SessionStatus,

@@ -6,6 +6,7 @@ import type { Settings } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
 import { Icon } from "./Icon";
+import { AiSettings } from "./AiSettings";
 
 const AUTHOR = "kesry";
 const CONTACT = "2011939212@qq.com";
@@ -118,6 +119,9 @@ export function SettingsDialog() {
             </button>
             <button className={tab === "host" ? "active" : ""} onClick={() => setTab("host")}>
               <Icon name="server" size={13} /> 主机
+            </button>
+            <button className={tab === "ai" ? "active" : ""} onClick={() => setTab("ai")}>
+              <Icon name="chip" size={13} /> AI 助手
             </button>
             <button className={tab === "about" ? "active" : ""} onClick={() => setTab("about")}>
               <Icon name="info" size={13} /> 关于
@@ -240,6 +244,8 @@ export function SettingsDialog() {
                 />
               </label>
             )}
+
+            {tab === "ai" && <AiSettings />}
 
             {tab === "about" && (
               <div className="about-panel">

@@ -131,6 +131,18 @@ export interface Settings {
   fontFamily: string;
   fontSize: number;
   keepaliveInterval: number;
+  mcpEnabled: boolean;
+  mcpPort: number;
+  mcpAuthorizedUntil: number;
+  aiGuard: boolean;
+}
+
+/** MCP server state reported by the backend. */
+export interface McpStatus {
+  running: boolean;
+  port: number;
+  enabled: boolean;
+  authorizedUntil: number;
 }
 
 export function emptyHost(): HostConfig {

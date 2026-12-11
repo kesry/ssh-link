@@ -10,6 +10,8 @@ import { Icon } from "./Icon";
 import { useExclusiveMenu } from "../useExclusiveMenu";
 import { copyText, readClipboard } from "../clipboard";
 import { PasteDialog, countLines } from "./PasteDialog";
+import { analyzeCommandSync } from "../aiGuard";
+import { themedConfirm } from "../dialog";
 
 const darkTheme = {
   background: "#0d1117",
@@ -99,6 +101,9 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const [pasteText, setPasteText] = useState<string | null>(null);
   /** Last non-empty selection, captured continuously (menus can clear it). */
   const lastSelectionRef = useRef("");
+  /** Command line typed since the last Enter (for dangerous-command screening). */
+  const lineRef = useRef("");
+  const lineReliableRef = useRef(true);
 
   useEffect(() => {
     const close = () => setMenu(null);
@@ -273,6 +278,69 @@ export function TerminalView({ session }: { session: SessionInfo }) {
         }
         return;
       }
+
+      /** Send bytes to the live PTY. */
+      const write = (text: string) =>
+        api.sessionWrite(idRef.current, new TextEncoder().encode(text));
+
+      // Multi-line input (paste / 逐行发送) is screened line by line.
+      if (data.includes("\n") || data.includes("\r")) {
+        const cmds = data.split(/[\r\n]+/).filter((c) => c.trim() !== "");
+        for (const cmd of cmds) {
+          const risk = analyzeCommandSync(cmd);
+          if (risk.level === "block") {
+            term.write(`\r\n\x1b[31m[ssh-link] 已拒绝执行：${risk.reason}\x1b[0m\r\n`);
+            return;
+          }
+          if (risk.level === "confirm") {
+            void themedConfirm(
+              "危险命令确认",
+              `命令：${cmd}\n\n${risk.reason}\n\n确定要执行吗？`,
+            ).then((ok) => {
+              if (ok) write(data);
+              else term.write("\r\n\x1b[90m[ssh-link] 已取消执行\x1b[0m\r\n");
+              term.focus();
+            });
+            return;
+          }
+        }
+        lineRef.current = "";
+        lineReliableRef.current = true;
+        write(data);
+        return;
+      }
+
+      // Track the current line so Enter can be screened before it is sent.
+      if (data === "\r") {
+        const cmd = lineReliableRef.current ? lineRef.current : "";
+        lineRef.current = "";
+        lineReliableRef.current = true;
+        const risk = analyzeCommandSync(cmd);
+        if (risk.level === "block") {
+          term.write(`\r\n\x1b[31m[ssh-link] 已拒绝执行：${risk.reason}\x1b[0m\r\n`);
+          return;
+        }
+        if (risk.level === "confirm") {
+          void themedConfirm(
+            "危险命令确认",
+            `命令：${cmd}\n\n${risk.reason}\n\n确定要执行吗？`,
+          ).then((ok) => {
+            if (ok) write("\r");
+            else term.write("\r\n\x1b[90m[ssh-link] 已取消执行\x1b[0m\r\n");
+            term.focus();
+          });
+          return;
+        }
+      } else if (data === "\x7f") {
+        lineRef.current = lineRef.current.slice(0, -1);
+      } else if (data.length === 1 && data >= " ") {
+        if (lineReliableRef.current) lineRef.current += data;
+      } else if (data.startsWith("\x1b")) {
+        // Arrow keys / completion move the cursor — we can no longer trust the
+        // captured line, so stop screening until the next Enter.
+        lineReliableRef.current = false;
+      }
+
       // NOTE: user input is deliberately NOT recorded separately — the remote
       // PTY echoes it back as normal output, so recording both duplicated every
       // keystroke.

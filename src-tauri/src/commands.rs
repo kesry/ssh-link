@@ -369,3 +369,94 @@ pub fn clipboard_read(app: tauri::AppHandle) -> Result<String, String> {
         .read_text()
         .map_err(|e| format!("读取剪贴板失败：{e}"))
 }
+
+// --- MCP / AI authorization ------------------------------------------------
+
+/// Snapshot of the MCP server state exposed to the UI.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpStatus {
+    pub running: bool,
+    pub port: u16,
+    pub enabled: bool,
+    pub authorized_until: i64,
+}
+
+fn mcp_snapshot(store: &Store, server: &crate::mcp::McpServer) -> McpStatus {
+    let view = store.settings_view();
+    McpStatus {
+        running: server.is_running(),
+        port: server.port(),
+        enabled: view.mcp_enabled,
+        authorized_until: view.mcp_authorized_until,
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+/// Current MCP server state.
+#[tauri::command]
+pub fn mcp_status(
+    store: State<'_, Store>,
+    server: State<'_, crate::mcp::McpServer>,
+) -> McpStatus {
+    mcp_snapshot(&store, &server)
+}
+
+/// Grant time-limited AI/MCP access and start the local server.
+#[tauri::command]
+pub fn mcp_authorize(
+    app: tauri::AppHandle,
+    store: State<'_, Store>,
+    server: State<'_, crate::mcp::McpServer>,
+    minutes: i64,
+    port: Option<u16>,
+) -> Result<McpStatus, String> {
+    let mut view = store.settings_view();
+    let minutes = minutes.clamp(1, 24 * 60);
+    view.mcp_enabled = true;
+    if let Some(p) = port {
+        view.mcp_port = p;
+    }
+    view.mcp_authorized_until = now_ms() + minutes * 60_000;
+    let saved = store.save_settings(view).map_err(|e| e.to_string())?;
+    server.start(app, saved.mcp_port)?;
+    Ok(mcp_snapshot(&store, &server))
+}
+
+/// Start the server using an existing unexpired authorization.
+#[tauri::command]
+pub fn mcp_start(
+    app: tauri::AppHandle,
+    store: State<'_, Store>,
+    server: State<'_, crate::mcp::McpServer>,
+) -> Result<McpStatus, String> {
+    let view = store.settings_view();
+    if !view.mcp_enabled {
+        return Err("MCP 未启用，请先授权".to_string());
+    }
+    if view.mcp_authorized_until <= now_ms() {
+        return Err("授权已过期，请重新授权".to_string());
+    }
+    server.start(app, view.mcp_port)?;
+    Ok(mcp_snapshot(&store, &server))
+}
+
+/// Stop the server and revoke the authorization.
+#[tauri::command]
+pub fn mcp_stop(
+    store: State<'_, Store>,
+    server: State<'_, crate::mcp::McpServer>,
+) -> Result<McpStatus, String> {
+    server.stop();
+    let mut view = store.settings_view();
+    view.mcp_enabled = false;
+    view.mcp_authorized_until = 0;
+    store.save_settings(view).map_err(|e| e.to_string())?;
+    Ok(mcp_snapshot(&store, &server))
+}

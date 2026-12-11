@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   FileEntry,
   HostConfig,
+  McpStatus,
   Metrics,
   RecordingInfo,
   SessionInfo,
@@ -55,6 +56,12 @@ export const api = {
   listRecordings: () => invoke<RecordingInfo[]>("list_recordings"),
   readRecording: (path: string) => invoke<string>("read_recording", { path }),
   deleteRecording: (path: string) => invoke<void>("delete_recording", { path }),
+
+  mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  mcpAuthorize: (minutes: number, port?: number) =>
+    invoke<McpStatus>("mcp_authorize", { minutes, port }),
+  mcpStart: () => invoke<McpStatus>("mcp_start"),
+  mcpStop: () => invoke<McpStatus>("mcp_stop"),
 
   passwordState: () => invoke<PasswordState>("password_state"),
   setPassword: (password: string) => invoke<void>("set_password", { password }),
