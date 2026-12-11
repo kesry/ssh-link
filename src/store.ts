@@ -178,6 +178,10 @@ interface AppState {
   unlock: (password: string) => Promise<boolean>;
   setMasterPassword: (password: string) => Promise<void>;
 
+  /** 全局唯一的打开菜单标识（同一时刻只允许一个右键菜单/弹层）。 */
+  activeMenu: string | null;
+  setActiveMenu: (id: string | null) => void;
+
   /** 终端内搜索框是否打开。 */
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
@@ -199,10 +203,19 @@ const DEFAULT_ACCENT: Record<Theme, string> = {
   light: "#0969da",
 };
 
+/** Accent colors are stored per theme so dark/light keep their own look. */
+function accentKey(theme: Theme) {
+  return `ssh-link-accent-${theme}`;
+}
+
 function savedAccent(theme: Theme): string {
-  const v = localStorage.getItem("ssh-link-accent");
+  const v = localStorage.getItem(accentKey(theme));
   if (v && /^#[0-9a-fA-F]{6}$/.test(v)) return v;
   return DEFAULT_ACCENT[theme];
+}
+
+function persistAccent(theme: Theme, color: string) {
+  localStorage.setItem(accentKey(theme), color);
 }
 
 /** Apply the accent color to the theme CSS variables. */
@@ -231,7 +244,6 @@ function lighten(hex: string, amount: number): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
-const ACCENT_KEY = "ssh-link-accent";
 const HISTORY_KEY = "ssh-link-history";
 const SNIPPET_KEY = "ssh-link-snippets";
 
@@ -330,6 +342,7 @@ export const useStore = create<AppState>()((set, get) => ({
   lock: null,
   recordingPlayerOpen: false,
   searchOpen: false,
+  activeMenu: null,
 
   init: async () => {
     const [settings, sessions] = await Promise.all([api.getSettings(), api.listSessions()]);
@@ -371,6 +384,8 @@ export const useStore = create<AppState>()((set, get) => ({
     const hosts = await api.listHosts().catch(() => []);
     set({ hosts, ready: true, lock: null });
   },
+
+  setActiveMenu: (id) => set({ activeMenu: id }),
 
   setSearchOpen: (open) => set({ searchOpen: open }),
 
@@ -650,7 +665,7 @@ export const useStore = create<AppState>()((set, get) => ({
 
   setAccent: (color) => {
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) return;
-    localStorage.setItem(ACCENT_KEY, color);
+    persistAccent(get().theme, color);
     applyAccent(color);
     set({ accent: color });
   },

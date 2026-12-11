@@ -3,6 +3,7 @@ import { useStore } from "../store";
 import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { HostConfig } from "../types";
 import { Icon } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 interface MenuState {
   x: number;
@@ -34,6 +35,8 @@ export function HostsPanel() {
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
+  const [hostMenuOpen, setHostMenuOpen] = useExclusiveMenu("hosts-host");
+  const [panelMenuOpen, setPanelMenuOpen] = useExclusiveMenu("hosts-panel");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [ghost, setGhost] = useState<Ghost | null>(null);
 
@@ -49,7 +52,9 @@ export function HostsPanel() {
   useEffect(() => {
     const close = () => {
       setMenu(null);
+              setHostMenuOpen(false);
       setPanelMenu(null);
+              setPanelMenuOpen(false);
     };
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
@@ -167,6 +172,7 @@ export function HostsPanel() {
         e.preventDefault();
         e.stopPropagation();
         setMenu({ x: e.clientX, y: e.clientY, host: h });
+        setHostMenuOpen(true);
       }}
     >
       <span className={`host-dot ${connectedHostIds.has(h.id) ? "on" : ""}`} />
@@ -199,6 +205,7 @@ export function HostsPanel() {
         onContextMenu={(e) => {
           e.preventDefault();
           setPanelMenu({ x: e.clientX, y: e.clientY });
+          setPanelMenuOpen(true);
         }}
       >
         {hosts.length === 0 && <div className="hosts-empty">暂无保存的主机</div>}
@@ -247,9 +254,10 @@ export function HostsPanel() {
         </div>
       )}
 
-      {panelMenu && (
+      {panelMenu && panelMenuOpen && (
         <div
           className="ctx-menu"
+          data-menu="hosts-panel"
           style={{ left: panelMenu.x, top: panelMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -257,6 +265,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setPanelMenu(null);
+              setPanelMenuOpen(false);
               if (canConnect) openHostDialog();
               else openSettings("storage");
             }}
@@ -267,6 +276,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setPanelMenu(null);
+              setPanelMenuOpen(false);
               openGroupDialog();
             }}
           >
@@ -275,9 +285,10 @@ export function HostsPanel() {
         </div>
       )}
 
-      {menu && (
+      {menu && hostMenuOpen && (
         <div
           className="ctx-menu"
+          data-menu="hosts-host"
           style={{ left: menu.x, top: menu.y }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -285,6 +296,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setMenu(null);
+              setHostMenuOpen(false);
               if (canConnect) void connectHost(menu.host.id);
             }}
           >
@@ -294,6 +306,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setMenu(null);
+              setHostMenuOpen(false);
               openHostDialog(menu.host);
             }}
           >
@@ -303,6 +316,7 @@ export function HostsPanel() {
             className="ctx-item"
             onClick={() => {
               setMenu(null);
+              setHostMenuOpen(false);
               void themedConfirm("删除主机", `确定删除「${menu.host.name}」？`).then((ok) => {
                 if (ok) void removeHost(menu.host.id);
               });
@@ -316,6 +330,7 @@ export function HostsPanel() {
             onClick={async () => {
               const host = menu.host;
               setMenu(null);
+              setHostMenuOpen(false);
               try {
                 const msg = await testHost(host);
                 void themedAlert("测试连通性", `「${host.name}」连通性测试\n\n${msg}`);

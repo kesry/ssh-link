@@ -5,6 +5,7 @@ import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { FileEntry } from "../types";
 import { formatBytes, formatDate } from "../format";
 import { Icon } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 interface MenuState {
   x: number;
@@ -27,7 +28,8 @@ export function DirPanel() {
     shellCwd,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useExclusiveMenu("dir-ctx");
+  const [moreOpen, setMoreOpen] = useExclusiveMenu("dir-more");
   const [showHidden, setShowHidden] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const dirRef = useRef<HTMLInputElement>(null);
@@ -38,6 +40,7 @@ export function DirPanel() {
   useEffect(() => {
     const close = () => {
       setMenu(null);
+    setMenuOpen(false);
       setMoreOpen(false);
     };
     window.addEventListener("click", close);
@@ -124,6 +127,7 @@ export function DirPanel() {
 
   const menuAction = (fn: () => void) => {
     setMenu(null);
+    setMenuOpen(false);
     fn();
   };
 
@@ -159,13 +163,13 @@ export function DirPanel() {
               title="更多"
               onClick={(e) => {
                 e.stopPropagation();
-                setMoreOpen((v) => !v);
+                setMoreOpen(!moreOpen);
               }}
             >
               <Icon name="more" size={13} />
             </button>
             {moreOpen && (
-              <div className="ctx-menu more-menu" onClick={(e) => e.stopPropagation()}>
+              <div className="ctx-menu more-menu" data-menu="dir-more" onClick={(e) => e.stopPropagation()}>
                 <div
                   className="ctx-item"
                   onClick={() => {
@@ -249,6 +253,7 @@ export function DirPanel() {
           e.preventDefault();
           if (!activeId) return;
           setMenu({ x: e.clientX, y: e.clientY, entry: null });
+          setMenuOpen(true);
         }}
       >
         {entries.map((e) => (
@@ -261,6 +266,7 @@ export function DirPanel() {
               ev.stopPropagation();
               if (!activeId) return;
               setMenu({ x: ev.clientX, y: ev.clientY, entry: e });
+              setMenuOpen(true);
             }}
           >
             <span className="dir-icon"><Icon name={e.isDir ? "folder" : "file"} size={12} /></span>
@@ -284,9 +290,10 @@ export function DirPanel() {
         )}
       </div>
 
-      {menu && (
+      {menu && menuOpen && (
         <div
           className="ctx-menu"
+          data-menu="dir-ctx"
           style={{ left: menu.x, top: menu.y }}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}

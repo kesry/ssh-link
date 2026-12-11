@@ -54,6 +54,7 @@ export const api = {
     invoke<string>("save_recording", { content, name }),
   listRecordings: () => invoke<RecordingInfo[]>("list_recordings"),
   readRecording: (path: string) => invoke<string>("read_recording", { path }),
+  deleteRecording: (path: string) => invoke<void>("delete_recording", { path }),
 
   passwordState: () => invoke<PasswordState>("password_state"),
   setPassword: (password: string) => invoke<void>("set_password", { password }),

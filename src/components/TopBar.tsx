@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 export function TopBar() {
   const win = getCurrentWindow();
@@ -11,7 +12,7 @@ export function TopBar() {
   const notices = useStore((s) => s.notices);
   const clearNotices = useStore((s) => s.clearNotices);
   const openRecordingPlayer = useStore((s) => s.openRecordingPlayer);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExclusiveMenu("notices");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -70,7 +71,7 @@ export function TopBar() {
             className="win-btn"
             title="通知"
             onClick={() => {
-              setOpen((v) => !v);
+              setOpen(!open);
               if (!open && notices.length > 0) clearNotices();
             }}
           >
@@ -78,10 +79,10 @@ export function TopBar() {
             {notices.length > 0 && <span className="notice-dot" />}
           </button>
           {open && notices.length === 0 && (
-            <div className="ctx-menu notice-menu">暂无通知</div>
+            <div className="ctx-menu notice-menu" data-menu="notices">暂无通知</div>
           )}
           {open && notices.length > 0 && (
-            <div className="ctx-menu notice-menu">
+            <div className="ctx-menu notice-menu" data-menu="notices">
               {notices.map((n, i) => (
                 <div className="ctx-item" key={i}>
                   {n}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore, type Snippet } from "../store";
 import { Icon } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 /** Command bar with command history and saved quick commands. */
 export function CommandBar() {
@@ -16,6 +17,7 @@ export function CommandBar() {
 
   const [cmd, setCmd] = useState("");
   const [panel, setPanel] = useState<"history" | "snippet" | null>(null);
+  const [popOpen, setPopOpen] = useExclusiveMenu("cmdbar-pop");
   const [histIdx, setHistIdx] = useState(-1);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -102,7 +104,11 @@ export function CommandBar() {
           className={`cmd-tool ${panel === "history" ? "active" : ""}`}
           disabled={!activeId}
           title="命令历史"
-          onClick={() => setPanel((p) => (p === "history" ? null : "history"))}
+          onClick={() => {
+            const next = panel === "history" ? null : "history";
+            setPanel(next);
+            setPopOpen(next !== null);
+          }}
         >
           <Icon name="history" size={13} />
           <span>历史</span>
@@ -111,15 +117,19 @@ export function CommandBar() {
           className={`cmd-tool ${panel === "snippet" ? "active" : ""}`}
           disabled={!activeId}
           title="快捷命令"
-          onClick={() => setPanel((p) => (p === "snippet" ? null : "snippet"))}
+          onClick={() => {
+            const next = panel === "snippet" ? null : "snippet";
+            setPanel(next);
+            setPopOpen(next !== null);
+          }}
         >
           <Icon name="snippet" size={13} />
           <span>快捷</span>
         </button>
       </div>
 
-      {panel === "history" && (
-        <div className="cmd-pop history-pop">
+      {panel === "history" && popOpen && (
+        <div className="cmd-pop history-pop" data-menu="cmdbar-pop">
           <div className="cmd-pop-head">
             <span>命令历史</span>
             <button
@@ -142,8 +152,8 @@ export function CommandBar() {
         </div>
       )}
 
-      {panel === "snippet" && (
-        <div className="cmd-pop snippet-pop">
+      {panel === "snippet" && popOpen && (
+        <div className="cmd-pop snippet-pop" data-menu="cmdbar-pop">
           <div className="cmd-pop-head">
             <span>快捷命令</span>
             <button className="cmd-pop-link" onClick={() => void addSnippet()}>

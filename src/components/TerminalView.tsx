@@ -8,6 +8,7 @@ import { api, onSessionData, onSessionStatus } from "../api";
 import type { SessionInfo } from "../types";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 const darkTheme = {
   background: "#0d1117",
@@ -113,6 +114,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   const settings = useStore((s) => s.settings);
   const termRef = useRef<Terminal | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menuOpen, setMenuOpen] = useExclusiveMenu("term-ctx");
   const searchOpen = useStore((s) => s.searchOpen);
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -130,23 +132,29 @@ export function TerminalView({ session }: { session: SessionInfo }) {
   }, [searchOpen]);
 
   // Run the search whenever the query changes.
+  // NOTE: xterm's decoration colors MUST be #RRGGBB — passing rgba() makes the
+  // addon throw while parsing, which used to crash the whole React tree.
   useEffect(() => {
     const searchAddon = searchRegistry.get(sessionId);
     if (!searchAddon) return;
-    if (!query) {
-      searchAddon.clearDecorations();
-      return;
+    try {
+      if (!query) {
+        searchAddon.clearDecorations();
+        return;
+      }
+      searchAddon.findNext(query, {
+        incremental: true,
+        caseSensitive: false,
+        decorations: {
+          matchBackground: "#d2992266",
+          matchOverviewRuler: "#d29922",
+          activeMatchBackground: "#d29922",
+          activeMatchColorOverviewRuler: "#d29922",
+        },
+      });
+    } catch (err) {
+      console.error("terminal search failed", err);
     }
-    searchAddon.findNext(query, {
-      incremental: true,
-      caseSensitive: false,
-      decorations: {
-        matchBackground: "rgba(210, 153, 34, 0.45)",
-        matchOverviewRuler: "#d29922",
-        activeMatchBackground: "#d29922",
-        activeMatchColorOverviewRuler: "#d29922",
-      },
-    });
   }, [query, sessionId]);
 
   const doCopy = () => {
@@ -277,6 +285,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       onContextMenu={(e) => {
         e.preventDefault();
         setMenu({ x: e.clientX, y: e.clientY });
+        setMenuOpen(true);
       }}
     >
       <div className="terminal" ref={containerRef} />
@@ -340,9 +349,10 @@ export function TerminalView({ session }: { session: SessionInfo }) {
           <span>⚠ {session.message || "连接失败"}</span>
         </div>
       )}
-      {menu && (
+      {menu && menuOpen && (
         <div
           className="ctx-menu"
+          data-menu="term-ctx"
           style={{ left: menu.x, top: menu.y }}
           onClick={(e) => e.stopPropagation()}
         >

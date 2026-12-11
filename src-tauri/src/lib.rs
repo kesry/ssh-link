@@ -12,6 +12,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&config_dir)?;
@@ -95,6 +96,7 @@ pub fn run() {
             commands::save_recording,
             commands::list_recordings,
             commands::read_recording,
+            commands::delete_recording,
             commands::password_state,
             commands::set_password,
             commands::unlock_hosts,

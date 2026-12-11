@@ -76,6 +76,21 @@ export function RecordingPlayer() {
       });
   }, []);
 
+  const remove = async (info: RecordingInfo) => {
+    const ok = await useStore.getState().ask({
+      kind: "confirm",
+      title: "删除录屏",
+      message: `确定删除「${info.name}」？此操作不可恢复。`,
+    });
+    if (ok !== true) return;
+    try {
+      await api.deleteRecording(info.path);
+      setList((prev) => (prev ? prev.filter((x) => x.path !== info.path) : prev));
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   const play = async (info: RecordingInfo) => {
     try {
       const cast = await api.readRecording(info.path);
@@ -108,13 +123,22 @@ export function RecordingPlayer() {
             {list !== null && list.length > 0 && (
               <div className="recording-list">
                 {list.map((r) => (
-                  <button className="recording-item" key={r.path} onClick={() => void play(r)}>
-                    <span className="recording-name ellipsis">{r.name}</span>
-                    <span className="recording-meta">
-                      {formatBytes(r.size)} · {formatDate(r.modified)}
-                    </span>
-                    <span className="recording-play"><Icon name="play" size={12} /></span>
-                  </button>
+                  <div className="recording-item" key={r.path}>
+                    <button className="recording-main" onClick={() => void play(r)} title={r.name}>
+                      <span className="recording-name ellipsis">{r.name}</span>
+                      <span className="recording-meta">
+                        {formatBytes(r.size)} · {formatDate(r.modified)}
+                      </span>
+                      <span className="recording-play"><Icon name="play" size={12} /></span>
+                    </button>
+                    <button
+                      className="recording-del"
+                      title="删除该录屏"
+                      onClick={() => void remove(r)}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}

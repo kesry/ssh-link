@@ -2254,19 +2254,57 @@ body.resizing .splitter::after {
 .recording-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
+  gap: 6px;
+  padding: 4px 6px 4px 4px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-panel);
   color: var(--text);
-  cursor: pointer;
-  text-align: left;
   font-size: 12.5px;
 }
 
 .recording-item:hover {
   border-color: var(--accent);
+}
+
+.recording-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 7px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  font-size: 12.5px;
+  border-radius: 6px;
+}
+
+.recording-main:hover {
+  background: var(--bg-elev-2);
+}
+
+.recording-del {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.recording-del:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 
 .recording-name {
@@ -2428,6 +2466,7 @@ body.resizing .splitter::after {
 .cmd-tool:hover:not(:disabled) {
   color: var(--text);
   border-color: var(--accent);
+  background: var(--bg-elev-2);
 }
 
 .cmd-tool.active {
@@ -2437,8 +2476,16 @@ body.resizing .splitter::after {
 }
 
 .cmd-tool:disabled {
-  opacity: 0.45;
+  opacity: 0.62;
+  color: var(--text-dim);
   cursor: not-allowed;
+}
+
+/* Hovering a disabled control must not change its look (it stays readable). */
+.cmd-tool:disabled:hover {
+  color: var(--text-dim);
+  border-color: var(--border);
+  background: var(--bg-elev);
 }
 
 .cmd-pop {
@@ -2575,7 +2622,11 @@ body.resizing .splitter::after {
 }
 
 .send-btn:disabled {
-  opacity: 0.45;
+  /* Keep contrast in both themes instead of fading a saturated blue. */
+  opacity: 1;
+  background: var(--bg-elev-2);
+  border-color: var(--border);
+  color: var(--text-dim);
 }
 
 /* ---------- Terminal search box ---------- */
@@ -2707,4 +2758,108 @@ body.resizing .splitter::after {
 
 .host-kind {
   color: var(--text-dim);
+}
+
+/* ---------- Theme-aware icon colors ---------- */
+/* Icons inherit currentColor; panel/card titles tint them with the accent so
+   they track the user-selected theme color in both dark and light modes. */
+.panel-title svg,
+.card-head svg {
+  color: var(--accent);
+}
+
+.settings-nav button svg {
+  color: var(--text-dim);
+}
+
+.settings-nav button.active svg {
+  color: var(--accent);
+}
+
+.host-kind {
+  color: var(--text-dim);
+}
+
+.tree-host:hover .host-kind {
+  color: var(--accent);
+}
+
+.dir-icon svg {
+  color: var(--text-dim);
+}
+
+.dir-row:hover .dir-icon svg {
+  color: var(--accent);
+}
+
+.cmd-tool svg,
+.win-btn svg,
+.icon-btn svg {
+  color: inherit;
+}
+
+.tab-tool svg {
+  color: var(--text-dim);
+}
+
+.tab-tool:hover svg {
+  color: var(--accent);
+}
+
+.recording-play svg {
+  color: var(--accent);
+}
+
+.about-logo svg,
+.lock-logo svg,
+.logo-mark {
+  color: var(--accent);
+}
+
+.empty-mark svg {
+  color: var(--accent);
+}
+
+/* ---------- Error boundary fallback ---------- */
+.crash-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  padding: 24px;
+  z-index: 500;
+}
+
+.crash-card {
+  width: 460px;
+  max-width: 92vw;
+  padding: 24px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.crash-card h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.crash-msg {
+  margin: 0 0 16px;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-dim);
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.crash-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }

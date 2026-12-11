@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useId } from "react";
+import { useExclusiveMenu } from "../useExclusiveMenu";
 
 export interface DropdownOption {
   value: string;
@@ -24,26 +25,18 @@ export function Dropdown({
   placeholder?: string;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, []);
+  const menuId = useId();
+  const [open, setOpen] = useExclusiveMenu(menuId);
 
   const selected = options.find((o) => o.value === value);
 
   return (
-    <div className={`dropdown ${disabled ? "disabled" : ""}`} ref={ref}>
+    <div className={`dropdown ${disabled ? "disabled" : ""}`} data-menu={menuId}>
       <button
         type="button"
         className="dropdown-trigger"
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
       >
         <span className={`dropdown-value ellipsis ${selected ? "" : "placeholder"}`}>
           {selected ? selected.label : placeholder}

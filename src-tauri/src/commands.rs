@@ -345,3 +345,9 @@ pub fn list_recordings(store: State<'_, Store>) -> Result<Vec<RecordingInfo>, St
 pub fn read_recording(path: String) -> Result<String, String> {
     std::fs::read_to_string(&path).map_err(|e| format!("读取录屏失败：{e}"))
 }
+
+/// Delete one recording file.
+#[tauri::command]
+pub fn delete_recording(path: String) -> Result<(), String> {
+    std::fs::remove_file(&path).map_err(|e| format!("删除录屏失败：{e}"))
+}
