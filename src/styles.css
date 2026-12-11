@@ -2863,3 +2863,103 @@ body.resizing .splitter::after {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* ---------- Multi-line paste dialog ---------- */
+.paste-dialog {
+  width: 620px;
+}
+
+.paste-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.paste-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.paste-area {
+  width: 100%;
+  min-height: 210px;
+  max-height: 42vh;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  outline: none;
+  white-space: pre;
+  overflow: auto;
+}
+
+.paste-area:focus {
+  border-color: var(--accent);
+}
+
+.paste-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.paste-check input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+.paste-num {
+  width: 56px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.paste-num:focus {
+  border-color: var(--accent);
+}
+
+/* ---------- Disconnected session overlay ---------- */
+.terminal-overlay.disconnected {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+
+.disc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.disc-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.disc-btn {
+  margin-top: 2px;
+  padding: 5px 16px;
+  font-size: 12.5px;
+}
+
+.icon-btn:disabled,
+.tab-tool:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

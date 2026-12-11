@@ -35,6 +35,8 @@ export interface SessionInfo {
   port: number;
   status: SessionStatus;
   message: string;
+  /** Stable tab identity; survives disconnect/reconnect (id changes). */
+  tabKey: string;
 }
 
 export interface FileEntry {

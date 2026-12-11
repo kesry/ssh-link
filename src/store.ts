@@ -125,6 +125,10 @@ interface AppState {
   setActive: (id: string | null) => void;
   updateSessionStatus: (id: string, status: SessionStatus, message: string) => void;
   removeSession: (id: string) => void;
+  /** Close the backend session but keep the tab (shows as disconnected). */
+  disconnectSession: (id: string) => Promise<void>;
+  /** Reconnect a disconnected tab in place (keeps the terminal buffer). */
+  reconnectSession: (id: string) => Promise<void>;
 
   loadDir: (path: string) => Promise<void>;
   toggleExpand: (path: string) => Promise<void>;
@@ -416,7 +420,7 @@ export const useStore = create<AppState>()((set, get) => ({
   connectHost: async (hostId) => {
     const info = await api.sessionStart(hostId, 120, 30);
     set((s) => ({
-      sessions: [...s.sessions, info],
+      sessions: [...s.sessions, { ...info, tabKey: crypto.randomUUID() }],
       activeId: info.id,
       metrics: null,
       dirCache: {},
@@ -447,7 +451,7 @@ export const useStore = create<AppState>()((set, get) => ({
     };
     const info = await api.sessionStartRaw(host, 120, 30);
     set((s) => ({
-      sessions: [...s.sessions, info],
+      sessions: [...s.sessions, { ...info, tabKey: crypto.randomUUID() }],
       activeId: info.id,
       metrics: null,
       dirCache: {},
@@ -522,6 +526,44 @@ export const useStore = create<AppState>()((set, get) => ({
           }
         : { sessions, activeId };
     }),
+
+  disconnectSession: async (id) => {
+    await api.sessionClose(id).catch(() => undefined);
+    set((s) => ({
+      sessions: s.sessions.map((x) =>
+        x.id === id ? { ...x, status: "closed" as SessionStatus, message: "已断开" } : x,
+      ),
+      metrics: null,
+      latencyMs: 0,
+    }));
+  },
+
+  reconnectSession: async (id) => {
+    const target = get().sessions.find((x) => x.id === id);
+    if (!target) return;
+    try {
+      const info = await api.sessionStart(target.hostId, 120, 30);
+      // Replace in place so the tab (and its terminal) stays where it is.
+      set((s) => ({
+        sessions: s.sessions.map((x) =>
+          x.id === id ? { ...info, tabKey: x.tabKey } : x,
+        ),
+        activeId: get().activeId === id ? info.id : get().activeId,
+        metrics: null,
+        dirCache: {},
+        currentPath: "/",
+        shellCwd: "",
+      }));
+    } catch (e) {
+      set((s) => ({
+        sessions: s.sessions.map((x) =>
+          x.id === id
+            ? { ...x, status: "error" as SessionStatus, message: String(e) }
+            : x,
+        ),
+      }));
+    }
+  },
 
   loadDir: async (path) => {
     const { activeId, dirCache } = get();

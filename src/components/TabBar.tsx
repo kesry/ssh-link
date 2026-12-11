@@ -23,6 +23,8 @@ export function TabBar({
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
 }) {
+  const activeSession = sessions.find((s) => s.id === activeId) ?? null;
+  const disconnected = activeSession?.status === "closed" || activeSession?.status === "error";
   const recording = useStore((s) => s.recording);
   const startRecording = useStore((s) => s.startRecording);
   const stopRecording = useStore((s) => s.stopRecording);
@@ -58,6 +60,22 @@ export function TabBar({
           <span className="latency" title="延迟">
             {latencyMs ? `${latencyMs}ms` : "—"}
           </span>
+          <button
+            className="icon-btn tab-tool"
+            title="断开连接"
+            disabled={disconnected}
+            onClick={() => activeId && void useStore.getState().disconnectSession(activeId)}
+          >
+            <Icon name="plug" size={13} />
+          </button>
+          <button
+            className="icon-btn tab-tool"
+            title="重新连接"
+            disabled={!disconnected}
+            onClick={() => activeId && void useStore.getState().reconnectSession(activeId)}
+          >
+            <Icon name="refresh" size={13} />
+          </button>
           <button
             className="icon-btn tab-tool"
             title="搜索会话内容"

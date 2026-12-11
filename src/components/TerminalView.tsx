@@ -3,12 +3,13 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import "@xterm/xterm/css/xterm.css";
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api, onSessionData, onSessionStatus } from "../api";
 import type { SessionInfo } from "../types";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 import { useExclusiveMenu } from "../useExclusiveMenu";
+import { copyText, readClipboard } from "../clipboard";
+import { PasteDialog, countLines } from "./PasteDialog";
 
 const darkTheme = {
   background: "#0d1117",
@@ -61,41 +62,14 @@ const lightTheme = {
 const registry = new Map<string, Terminal>();
 const searchRegistry = new Map<string, SearchAddon>();
 
-/** Copy the terminal selection to the clipboard (plugin, then web fallback). */
-function copyFrom(term: Terminal | null) {
-  const sel = term?.getSelection();
-  if (!sel) return;
-  writeText(sel).catch(() => {
-    void navigator.clipboard.writeText(sel).catch(() => undefined);
-  });
-}
-
-/** Paste clipboard text into the terminal (plugin, then web fallback). */
-async function pasteInto(term: Terminal | null) {
-  if (!term) return;
-  try {
-    const text = await readText();
-    if (text) {
-      term.paste(text);
-      return;
-    }
-  } catch {
-    /* fall through to navigator.clipboard */
-  }
-  try {
-    const text = await navigator.clipboard.readText();
-    if (text) term.paste(text);
-  } catch {
-    /* clipboard unavailable */
-  }
-}
-
 export function clearTerminal(id: string) {
   registry.get(id)?.clear();
 }
 
 export function copySelection(id: string) {
-  copyFrom(registry.get(id) ?? null);
+  const term = registry.get(id);
+  const sel = term?.getSelection();
+  if (sel) void copyText(sel);
 }
 
 export function focusTerminal(id: string) {
@@ -110,21 +84,45 @@ interface MenuState {
 export function TerminalView({ session }: { session: SessionInfo }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionId = session.id;
+  const status = session.status;
   const theme = useStore((s) => s.theme);
   const settings = useStore((s) => s.settings);
   const termRef = useRef<Terminal | null>(null);
+  /** Current backend session id (changes on reconnect without remounting). */
+  const idRef = useRef(sessionId);
+  const statusRef = useRef(status);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [menuOpen, setMenuOpen] = useExclusiveMenu("term-ctx");
   const searchOpen = useStore((s) => s.searchOpen);
   const [query, setQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
-
+  const [pasteText, setPasteText] = useState<string | null>(null);
 
   useEffect(() => {
     const close = () => setMenu(null);
     window.addEventListener("click", close);
     return () => window.removeEventListener("click", close);
   }, []);
+
+  // Keep the refs (and registries) pointed at the current backend session.
+  useEffect(() => {
+    const prev = idRef.current;
+    idRef.current = sessionId;
+    const term = termRef.current;
+    if (term && prev !== sessionId) {
+      registry.delete(prev);
+      registry.set(sessionId, term);
+      const search = searchRegistry.get(prev);
+      if (search) {
+        searchRegistry.delete(prev);
+        searchRegistry.set(sessionId, search);
+      }
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   // Focus the floating search box when it opens.
   useEffect(() => {
@@ -157,13 +155,28 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     }
   }, [query, sessionId]);
 
-  const doCopy = () => {
-    copyFrom(termRef.current);
-    setMenu(null);
+  /** Write text to the live PTY (xterm handles bracketed-paste mode). */
+  const sendText = (text: string) => {
+    const term = termRef.current;
+    if (!term) return;
+    if (statusRef.current === "closed" || statusRef.current === "error") return;
+    term.paste(text);
   };
 
-  const doPaste = async () => {
-    await pasteInto(termRef.current);
+  const openPaste = async () => {
+    setMenu(null);
+    const text = await readClipboard();
+    if (!text) return;
+    if (countLines(text) > 1) {
+      setPasteText(text);
+      return;
+    }
+    sendText(text);
+  };
+
+  const doCopy = () => {
+    const sel = termRef.current?.getSelection();
+    if (sel) void copyText(sel);
     setMenu(null);
   };
 
@@ -177,7 +190,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     setMenu(null);
   };
 
-  // Create the terminal once per session.
+  // Create the terminal once per tab (NOT per backend session id, so a
+  // reconnect keeps the existing scrollback).
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -194,24 +208,23 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     term.loadAddon(fit);
     const search = new SearchAddon();
     term.loadAddon(search);
-    searchRegistry.set(sessionId, search);
+    searchRegistry.set(idRef.current, search);
     term.open(container);
 
-    // Terminal copy/paste shortcuts: Ctrl+Shift+C/V, plus Ctrl+C when there is
-    // a selection (so it copies instead of interrupting) and Ctrl+V to paste.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== "keydown") return true;
       const ctrl = e.ctrlKey || e.metaKey;
       if (!ctrl) return true;
       if (e.code === "KeyC") {
         if (e.shiftKey || term.hasSelection()) {
-          copyFrom(term);
+          const sel = term.getSelection();
+          if (sel) void copyText(sel);
           return false;
         }
         return true; // no selection → send SIGINT
       }
       if (e.code === "KeyV") {
-        void pasteInto(term);
+        void openPaste();
         return false;
       }
       return true;
@@ -222,15 +235,22 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       /* not laid out yet */
     }
     term.focus();
-    registry.set(sessionId, term);
+    registry.set(idRef.current, term);
     termRef.current = term;
 
     let disposed = false;
     const dataSub = term.onData((data) => {
+      // A disconnected tab reconnects when the user presses Enter.
+      if (statusRef.current === "closed" || statusRef.current === "error") {
+        if (data.includes("\r") || data.includes("\n")) {
+          void useStore.getState().reconnectSession(idRef.current);
+        }
+        return;
+      }
       // NOTE: user input is deliberately NOT recorded separately — the remote
       // PTY echoes it back as normal output, so recording both duplicated every
-      // keystroke during playback.
-      api.sessionWrite(sessionId, new TextEncoder().encode(data));
+      // keystroke.
+      api.sessionWrite(idRef.current, new TextEncoder().encode(data));
     });
 
     const sendSize = () => {
@@ -239,7 +259,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       } catch {
         /* ignore */
       }
-      api.sessionResize(sessionId, term.cols, term.rows);
+      const id = idRef.current;
+      if (id) api.sessionResize(id, term.cols, term.rows);
     };
     const ro = new ResizeObserver(sendSize);
     ro.observe(container);
@@ -247,14 +268,13 @@ export function TerminalView({ session }: { session: SessionInfo }) {
 
     const unlisteners: Array<() => void> = [];
     onSessionData((id, b64) => {
-      if (disposed || id !== sessionId) return;
-      // Record output (base64 raw bytes) before painting it.
+      if (disposed || id !== idRef.current) return;
       useStore.getState().recordOutput(b64);
       term.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
-    onSessionStatus((id, status, message) => {
-      if (disposed || id !== sessionId) return;
-      if (status === "error") term.write(`\r\n\x1b[31m[ssh-link] ${message}\x1b[0m\r\n`);
+    onSessionStatus((id, st, message) => {
+      if (disposed || id !== idRef.current) return;
+      if (st === "error") term.write(`\r\n\x1b[31m[ssh-link] ${message}\x1b[0m\r\n`);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
 
     return () => {
@@ -262,13 +282,13 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       dataSub.dispose();
       ro.disconnect();
       unlisteners.forEach((fn) => fn());
-      registry.delete(sessionId);
-      searchRegistry.delete(sessionId);
+      registry.delete(idRef.current);
+      searchRegistry.delete(idRef.current);
       termRef.current = null;
       term.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId]);
+  }, []);
 
   // Apply theme / font changes without recreating the terminal.
   useEffect(() => {
@@ -299,13 +319,13 @@ export function TerminalView({ session }: { session: SessionInfo }) {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                if (e.shiftKey) searchRegistry.get(sessionId)?.findPrevious(query);
-                else searchRegistry.get(sessionId)?.findNext(query);
+                if (e.shiftKey) searchRegistry.get(idRef.current)?.findPrevious(query);
+                else searchRegistry.get(idRef.current)?.findNext(query);
               }
               if (e.key === "Escape") {
                 useStore.getState().setSearchOpen(false);
                 setQuery("");
-                searchRegistry.get(sessionId)?.clearDecorations();
+                searchRegistry.get(idRef.current)?.clearDecorations();
               }
             }}
             placeholder="搜索会话内容…"
@@ -314,14 +334,14 @@ export function TerminalView({ session }: { session: SessionInfo }) {
           <button
             className="term-search-btn"
             title="上一个"
-            onClick={() => searchRegistry.get(sessionId)?.findPrevious(query)}
+            onClick={() => searchRegistry.get(idRef.current)?.findPrevious(query)}
           >
             ↑
           </button>
           <button
             className="term-search-btn"
             title="下一个"
-            onClick={() => searchRegistry.get(sessionId)?.findNext(query)}
+            onClick={() => searchRegistry.get(idRef.current)?.findNext(query)}
           >
             ↓
           </button>
@@ -331,22 +351,31 @@ export function TerminalView({ session }: { session: SessionInfo }) {
             onClick={() => {
               useStore.getState().setSearchOpen(false);
               setQuery("");
-              searchRegistry.get(sessionId)?.clearDecorations();
+              searchRegistry.get(idRef.current)?.clearDecorations();
             }}
           >
             ×
           </button>
         </div>
       )}
-      {session.status === "connecting" && (
+      {status === "connecting" && (
         <div className="terminal-overlay">
           <div className="spinner" />
           <span>正在连接 {session.name}…</span>
         </div>
       )}
-      {session.status === "error" && (
-        <div className="terminal-overlay error">
-          <span>⚠ {session.message || "连接失败"}</span>
+      {(status === "closed" || status === "error") && (
+        <div className="terminal-overlay disconnected">
+          <span className="disc-title">
+            <Icon name="plug" size={13} /> {status === "closed" ? "会话已断开" : "连接异常"}
+          </span>
+          <span className="disc-hint">按回车键或点击「重连」重新连接</span>
+          <button
+            className="btn primary disc-btn"
+            onClick={() => void useStore.getState().reconnectSession(idRef.current)}
+          >
+            重连
+          </button>
         </div>
       )}
       {menu && menuOpen && (
@@ -359,7 +388,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
           <div className="ctx-item" onClick={doCopy}>
             复制<span className="ctx-key">Ctrl+C</span>
           </div>
-          <div className="ctx-item" onClick={() => void doPaste()}>
+          <div className="ctx-item" onClick={() => void openPaste()}>
             粘贴<span className="ctx-key">Ctrl+V</span>
           </div>
           <div className="ctx-sep" />
@@ -370,6 +399,21 @@ export function TerminalView({ session }: { session: SessionInfo }) {
             清屏<span className="ctx-key">Ctrl+L</span>
           </div>
         </div>
+      )}
+      {pasteText !== null && (
+        <PasteDialog
+          text={pasteText}
+          onPaste={(text) => sendText(text)}
+          onSendLines={(lines) => {
+            lines.forEach((line, i) => {
+              window.setTimeout(() => {
+                const term = termRef.current;
+                if (term) term.paste(line + "\r");
+              }, i * 60);
+            });
+          }}
+          onClose={() => setPasteText(null)}
+        />
       )}
     </div>
   );

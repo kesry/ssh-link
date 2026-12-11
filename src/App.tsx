@@ -80,7 +80,17 @@ export default function App() {
       if (!disposed) updateSessionStatus(id, status, message);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     onSessionExit((id) => {
-      if (!disposed) removeSession(id);
+      if (disposed) return;
+      // Keep the tab so the user can reconnect; mark it disconnected instead of
+      // destroying the terminal (its scrollback stays visible).
+      const st = useStore.getState();
+      const exists = st.sessions.some((x) => x.id === id);
+      if (exists) {
+        st.updateSessionStatus(id, "closed", "已断开");
+        useStore.setState({ metrics: null, latencyMs: 0 });
+      } else {
+        st.removeSession(id);
+      }
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     // Fast, feel-less directory sync: jump the file browser to the cwd the
     // backend probes right after the shell connects (and on cd via metrics).
@@ -170,7 +180,7 @@ export default function App() {
             <div className="terminal-area">
               {sessions.map((s) => (
                 <div
-                  key={s.id}
+                  key={s.tabKey ?? s.id}
                   className={`terminal-host ${s.id === activeId ? "active" : ""}`}
                 >
                   <TerminalView session={s} />
