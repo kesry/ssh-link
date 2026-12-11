@@ -51,11 +51,15 @@ pub fn set_password(
     if let Some(dir) = store.data_dir() {
         let _ = store.import_previous_dir(std::path::Path::new(&dir));
     }
-    for legacy in [app.path().app_data_dir(), app.path().app_config_dir()]
-        .into_iter()
-        .flatten()
-    {
-        let _ = store.migrate_legacy_json(&legacy.join("hosts.json"));
+    let mut legacy_dirs = Vec::new();
+    if let Some(d) = app.path().app_data_dir().ok() {
+        legacy_dirs.push(d);
+    }
+    if let Some(d) = app.path().app_config_dir().ok() {
+        legacy_dirs.push(d);
+    }
+    for dir in legacy_dirs {
+        let _ = store.migrate_legacy_json(&dir.join("hosts.json"));
     }
     Ok(())
 }

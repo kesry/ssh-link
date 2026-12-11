@@ -48,10 +48,7 @@ impl Store {
     }
 
     fn unlocked(&self) -> Option<[u8; 32]> {
-        *self
-            .unlocked_key
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
+        *self.unlocked_key.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Set (or change) the master password and re-encrypt existing hosts.
@@ -70,8 +67,8 @@ impl Store {
 
         let salt = crypto::random_bytes(16).map_err(StoreError::Crypto)?;
         let key = crypto::derive_key(password, &salt).map_err(StoreError::Crypto)?;
-        let check = crypto::encrypt(&key, crypto::PASSWORD_CHECK_PLAINTEXT)
-            .map_err(StoreError::Crypto)?;
+        let check =
+            crypto::encrypt(&key, crypto::PASSWORD_CHECK_PLAINTEXT).map_err(StoreError::Crypto)?;
 
         {
             let mut guard = self.lock();
@@ -461,7 +458,10 @@ mod tests {
         let store2 = Store::new(store.settings_path.parent().unwrap());
         assert!(store2.has_password());
         assert!(store2.is_locked());
-        assert!(store2.load_hosts().is_err(), "locked store must not load hosts");
+        assert!(
+            store2.load_hosts().is_err(),
+            "locked store must not load hosts"
+        );
 
         // Wrong password is rejected, correct password unlocks.
         assert!(!store2.unlock("wrong-password").unwrap());
