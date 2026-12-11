@@ -175,9 +175,7 @@ async fn handle_rpc(app: &tauri::AppHandle, req: Value) -> Option<Value> {
         .unwrap_or_default();
 
     // Notifications carry no id and expect no answer.
-    if id.is_none() {
-        return None;
-    }
+    id.as_ref()?;
     let id = id.unwrap_or(Value::Null);
 
     let reply =
