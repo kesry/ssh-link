@@ -88,6 +88,14 @@ export interface LsblkRow {
   depth: number;
 }
 
+/** One recorded session file (asciicast v2). */
+export interface RecordingInfo {
+  name: string;
+  path: string;
+  size: number;
+  modified: number;
+}
+
 export interface Metrics {
   hostname: string;
   os: string;

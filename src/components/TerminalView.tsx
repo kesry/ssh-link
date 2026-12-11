@@ -246,10 +246,7 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       {session.status === "connecting" && (
         <div className="terminal-overlay">
           <div className="spinner" />
-          <span>
-            连接 {session.user ? `${session.user}@` : ""}
-            {session.host}…
-          </span>
+          <span>正在连接 {session.name}…</span>
         </div>
       )}
       {session.status === "error" && (

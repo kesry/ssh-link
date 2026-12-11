@@ -53,7 +53,7 @@ export function AppModal() {
         </header>
 
         <div className="dialog-body prompt-body">
-          {req.kind !== "alert" && <p className="prompt-msg">{req.message ?? ""}</p>}
+          {req.message && <p className="prompt-msg">{req.message}</p>}
           {req.kind === "prompt" && (
             <input
               ref={inputRef}
@@ -64,8 +64,6 @@ export function AppModal() {
               placeholder={req.label ?? ""}
             />
           )}
-          {req.kind === "alert" && <p className="prompt-msg">{req.message ?? ""}</p>}
-          {req.kind === "confirm" && <p className="prompt-msg">{req.message ?? ""}</p>}
         </div>
 
         <footer className="dialog-footer">

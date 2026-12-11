@@ -396,7 +396,24 @@ echo '@@LSBLKTREE@@'; lsblk -b -o NAME,SIZE,MOUNTPOINT 2>/dev/null
 echo '@@UPTIME@@'; cat /proc/uptime
 echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null
 echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null
-echo '@@PWD@@'; pwd
+echo '@@PWD@@'; (
+  self=$$
+  pp=$(awk '{print $4}' /proc/$self/stat 2>/dev/null)
+  if [ -n "$pp" ]; then
+    for d in /proc/[0-9]*; do
+      pid=${d#/proc/}
+      [ "$pid" = "$self" ] && continue
+      [ "$(awk '{print $4}' "$d/stat" 2>/dev/null)" = "$pp" ] || continue
+      c=$(cat "$d/comm" 2>/dev/null)
+      case "$c" in
+        bash|zsh|sh|dash|fish|ash|ksh)
+          readlink "$d/cwd" 2>/dev/null && exit 0
+          ;;
+      esac
+    done
+  fi
+  pwd
+)
 "#;
 
 /// Collect a system metrics snapshot from the remote host.

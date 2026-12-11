@@ -154,6 +154,16 @@ interface AppState {
   recordOutput: (b64: string) => void;
   recordInput: (text: string) => void;
   saveRecording: () => Promise<string | null>;
+
+  /** 主密码锁：null 表示已解锁/无需密码。 */
+  lock: { kind: "unlock" } | { kind: "setup" } | null;
+  unlock: (password: string) => Promise<boolean>;
+  setMasterPassword: (password: string) => Promise<void>;
+
+  /** 录屏回放选择器是否打开。 */
+  recordingPlayerOpen: boolean;
+  openRecordingPlayer: () => void;
+  closeRecordingPlayer: () => void;
 }
 
 const savedTheme = (localStorage.getItem("ssh-link-theme") as Theme) || "dark";
@@ -229,18 +239,49 @@ export const useStore = create<AppState>()((set, get) => ({
   seenPorts: [],
   modal: null,
   recording: { active: false, startedAt: 0, events: [] },
+  lock: null,
+  recordingPlayerOpen: false,
 
   init: async () => {
-    const [settings, hosts, sessions] = await Promise.all([
-      api.getSettings(),
-      api.listHosts(),
-      api.listSessions(),
-    ]);
+    const [settings, sessions] = await Promise.all([api.getSettings(), api.listSessions()]);
     const theme = (settings.theme as Theme) || "dark";
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("ssh-link-theme", theme);
-    set({ settings, hosts, sessions, ready: true, theme });
+
+    // Master-password gate: hosts.enc can only be read once unlocked.
+    const state = await api.passwordState().catch(() => ({
+      hasPassword: false,
+      locked: false,
+    }));
+    if (state.locked) {
+      set({ settings, sessions, theme, ready: false, lock: { kind: "unlock" } });
+      return;
+    }
+    // First run (or upgrade from a version without a password): force setup.
+    if (!state.hasPassword) {
+      set({ settings, sessions, theme, ready: false, lock: { kind: "setup" } });
+      return;
+    }
+    const hosts = await api.listHosts().catch(() => []);
+    set({ settings, hosts, sessions, ready: true, theme, lock: null });
   },
+
+  unlock: async (password) => {
+    const ok = await api.unlockHosts(password);
+    if (!ok) return false;
+    const hosts = await api.listHosts().catch(() => []);
+    set({ hosts, ready: true, lock: null });
+    return true;
+  },
+
+  setMasterPassword: async (password) => {
+    await api.setPassword(password);
+    const hosts = await api.listHosts().catch(() => []);
+    set({ hosts, ready: true, lock: null });
+  },
+
+  openRecordingPlayer: () => set({ recordingPlayerOpen: true }),
+  closeRecordingPlayer: () => set({ recordingPlayerOpen: false }),
 
   refreshHosts: async () => set({ hosts: await api.listHosts() }),
 
@@ -562,6 +603,8 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   scanSerialPorts: async () => {
+    // Never touch the hosts file while the master password is still locked.
+    if (get().lock) return;
     const { seenPorts, hosts } = get();
     const ports = await api.listSerialPorts().catch(() => [] as string[]);
     const fresh = ports.filter((p) => !seenPorts.includes(p));
@@ -656,12 +699,14 @@ export const useStore = create<AppState>()((set, get) => ({
       get().ask({ kind: "alert", title: "录屏", message: "还没有录制任何内容。" });
       return null;
     }
+    const session = get().sessions.find((s) => s.id === get().activeId);
+    const name = session?.name || "session";
     // asciicast v2 header.
     const header = {
       version: 2,
       width: 120,
       height: 30,
-      title: "ssh-link session",
+      title: `ssh-link ${name}`,
       env: { SHELL: "/bin/bash", TERM: "xterm-256color" },
     };
     const lines = [JSON.stringify(header)];
@@ -673,15 +718,11 @@ export const useStore = create<AppState>()((set, get) => ({
       }
     }
     const cast = lines.join("\n");
-    // Persist under the chosen dir via the backend (dialog + fs).
+    // Persist into <data_dir>/session/<name>-<uuid>.cast.
     try {
-      const path = await api.saveRecording(cast);
-      if (path === "cancelled") {
-        // Keep the recording so the user can try saving again.
-        get().ask({ kind: "alert", title: "录屏", message: "已取消保存，录制内容将保留，可再次点击保存。" });
-        return null;
-      }
+      const path = await api.saveRecording(cast, name);
       set({ recording: { active: false, startedAt: 0, events: [] } });
+      get().ask({ kind: "alert", title: "录屏已保存", message: path });
       return path;
     } catch (e) {
       get().ask({ kind: "alert", title: "录屏", message: `保存失败：${String(e)}` });

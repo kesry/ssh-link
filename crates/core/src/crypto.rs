@@ -2,9 +2,33 @@
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
+use ring::pbkdf2;
 use ring::rand::{SecureRandom, SystemRandom};
+use std::num::NonZeroU32;
 
 const NONCE_LEN: usize = 12;
+/// PBKDF2 iterations for password-derived keys.
+const PBKDF2_ITERS: u32 = 120_000;
+/// Fixed plaintext used to verify a password without touching hosts data.
+pub const PASSWORD_CHECK_PLAINTEXT: &[u8] = b"ssh-link-password-check";
+
+/// Generate `n` cryptographically random bytes.
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    let rng = SystemRandom::new();
+    let mut buf = vec![0u8; n];
+    rng.fill(&mut buf)
+        .map_err(|_| "random generator failed".to_string())?;
+    Ok(buf)
+}
+
+/// Derive a 256-bit key from a password + salt (PBKDF2-HMAC-SHA256).
+pub fn derive_key(password: &str, salt: &[u8]) -> Result<[u8; 32], String> {
+    let iters = NonZeroU32::new(PBKDF2_ITERS).ok_or("invalid iterations")?;
+    let mut key = [0u8; 32];
+    let algorithm = pbkdf2::PBKDF2_HMAC_SHA256;
+    pbkdf2::derive(algorithm, iters, salt, password.as_bytes(), &mut key);
+    Ok(key)
+}
 
 /// Generate a fresh random 256-bit key.
 pub fn generate_key() -> Result<[u8; 32], String> {

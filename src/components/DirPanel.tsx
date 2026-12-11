@@ -23,6 +23,7 @@ export function DirPanel() {
     renameEntry,
     mkdir,
     setTransfer,
+    shellCwd,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -130,6 +131,17 @@ export function DirPanel() {
       <div className="panel-head">
         <span className="panel-title ellipsis">📁 {currentPath}</span>
         <span className="panel-actions">
+          <button
+            className="icon-btn"
+            title="同步到会话所在目录"
+            onClick={() => {
+              if (!shellCwd) return;
+              void navigate(shellCwd);
+              void refreshDir();
+            }}
+          >
+            ⇄
+          </button>
           <button
             className="icon-btn"
             title="上一级"

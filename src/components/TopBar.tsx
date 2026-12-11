@@ -9,6 +9,7 @@ export function TopBar() {
   const openSettings = useStore((s) => s.openSettings);
   const notices = useStore((s) => s.notices);
   const clearNotices = useStore((s) => s.clearNotices);
+  const openRecordingPlayer = useStore((s) => s.openRecordingPlayer);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -30,6 +31,13 @@ export function TopBar() {
         <span className="logo-sub">VPS 远程终端 · 串口</span>
       </div>
       <div className="topbar-right">
+        <button
+          className="win-btn"
+          title="播放录屏"
+          onClick={() => openRecordingPlayer()}
+        >
+          ▶
+        </button>
         <button className="win-btn" title="切换主题" onClick={toggleTheme}>
           {theme === "dark" ? "☀" : "🌙"}
         </button>

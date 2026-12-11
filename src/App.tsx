@@ -8,6 +8,8 @@ import { SystemPanel } from "./components/SystemPanel";
 import { TabBar } from "./components/TabBar";
 import { TerminalView } from "./components/TerminalView";
 import { AppModal } from "./components/AppModal";
+import { RecordingPlayer } from "./components/RecordingPlayer";
+import { LockScreen } from "./components/LockScreen";
 import { CommandBar } from "./components/CommandBar";
 import { SendPanel } from "./components/SendPanel";
 import { Splitter } from "./components/Splitter";
@@ -47,6 +49,8 @@ export default function App() {
     setHostsHeight,
     setSendHeight,
     scanSerialPorts,
+    lock,
+    recordingPlayerOpen,
   } = store;
 
   useEffect(() => {
@@ -231,7 +235,9 @@ export default function App() {
         />
       )}
       {settingsOpen && <SettingsDialog />}
+      {recordingPlayerOpen && <RecordingPlayer />}
       <AppModal />
+      {lock && <LockScreen />}
     </div>
   );
 }

@@ -17,6 +17,8 @@ use crate::settings::{Settings, SettingsView};
 pub struct Store {
     settings_path: PathBuf,
     inner: Mutex<Settings>,
+    /// Key derived from the master password after a successful unlock.
+    unlocked_key: Mutex<Option<[u8; 32]>>,
 }
 
 impl Store {
@@ -27,6 +29,7 @@ impl Store {
         Self {
             settings_path,
             inner: Mutex::new(settings),
+            unlocked_key: Mutex::new(None),
         }
     }
 
@@ -34,11 +37,97 @@ impl Store {
         self.lock().view()
     }
 
+    /// Whether a master password has been configured.
+    pub fn has_password(&self) -> bool {
+        self.lock().password_salt.is_some()
+    }
+
+    /// Whether a password is configured but not yet entered this session.
+    pub fn is_locked(&self) -> bool {
+        self.has_password() && self.unlocked().is_none()
+    }
+
+    fn unlocked(&self) -> Option<[u8; 32]> {
+        *self
+            .unlocked_key
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Set (or change) the master password and re-encrypt existing hosts.
+    pub fn set_password(&self, password: &str) -> Result<(), StoreError> {
+        let password = password.trim();
+        if password.chars().count() < 4 {
+            return Err(StoreError::Password("密码至少需要 4 个字符".into()));
+        }
+        // Refuse to (re)encrypt while locked: load_hosts would fail and we would
+        // overwrite the existing hosts file with an empty list.
+        if self.is_locked() {
+            return Err(StoreError::Locked);
+        }
+        // Read hosts with whatever key currently works (legacy or unlocked).
+        let hosts = self.load_hosts().unwrap_or_default();
+
+        let salt = crypto::random_bytes(16).map_err(StoreError::Crypto)?;
+        let key = crypto::derive_key(password, &salt).map_err(StoreError::Crypto)?;
+        let check = crypto::encrypt(&key, crypto::PASSWORD_CHECK_PLAINTEXT)
+            .map_err(StoreError::Crypto)?;
+
+        {
+            let mut guard = self.lock();
+            guard.password_salt = Some(STANDARD.encode(&salt));
+            guard.password_check = Some(STANDARD.encode(&check));
+            // The raw key must never stay on disk once a password protects it.
+            guard.encryption_key = None;
+            guard
+                .save(&self.settings_path)
+                .map_err(StoreError::Settings)?;
+        }
+        *self.unlocked_key.lock().unwrap_or_else(|p| p.into_inner()) = Some(key);
+
+        // Re-encrypt hosts with the new password-derived key.
+        if self.data_dir().is_some() {
+            self.save_hosts(&hosts)?;
+        }
+        Ok(())
+    }
+
+    /// Verify `password` and unlock the hosts file for this session.
+    pub fn unlock(&self, password: &str) -> Result<bool, StoreError> {
+        let (salt_b64, check_b64) = {
+            let guard = self.lock();
+            (guard.password_salt.clone(), guard.password_check.clone())
+        };
+        if salt_b64.is_none() {
+            return Ok(true); // no password configured
+        }
+        // A configured password without a verifier means the settings file is
+        // damaged; refuse rather than silently exposing the data.
+        let (Some(salt_b64), Some(check_b64)) = (salt_b64, check_b64) else {
+            return Err(StoreError::Password("密码校验信息缺失".into()));
+        };
+        let salt = STANDARD
+            .decode(&salt_b64)
+            .map_err(|e| StoreError::Password(e.to_string()))?;
+        let check = STANDARD
+            .decode(&check_b64)
+            .map_err(|e| StoreError::Password(e.to_string()))?;
+        let key = crypto::derive_key(password.trim(), &salt).map_err(StoreError::Crypto)?;
+        match crypto::decrypt(&key, &check) {
+            Ok(plain) if plain == crypto::PASSWORD_CHECK_PLAINTEXT => {
+                *self.unlocked_key.lock().unwrap_or_else(|p| p.into_inner()) = Some(key);
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
     pub fn save_settings(&self, view: SettingsView) -> Result<SettingsView, StoreError> {
         {
             let mut guard = self.lock();
             guard.apply_view(&view);
-            if guard.encryption_key.is_none() {
+            // Only generate a raw key when no master password protects the data.
+            if guard.encryption_key.is_none() && guard.password_salt.is_none() {
                 let key = crypto::generate_key().map_err(StoreError::Crypto)?;
                 guard.encryption_key = Some(STANDARD.encode(key));
             }
@@ -69,6 +158,13 @@ impl Store {
     }
 
     fn key(&self) -> Result<[u8; 32], StoreError> {
+        // Password-derived key takes precedence once unlocked.
+        if let Some(k) = self.unlocked() {
+            return Ok(k);
+        }
+        if self.has_password() {
+            return Err(StoreError::Locked);
+        }
         let b64 = self
             .lock()
             .encryption_key
@@ -271,6 +367,10 @@ pub enum StoreError {
     NoDataDir,
     #[error("数据加密密钥未初始化")]
     NoKey,
+    #[error("主机数据已加密，请先输入密码解锁")]
+    Locked,
+    #[error("密码错误或密码配置无效: {0}")]
+    Password(String),
     #[error("数据文件读写失败: {0}")]
     Io(#[from] std::io::Error),
     #[error("数据文件解析失败: {0}")]
@@ -344,6 +444,38 @@ mod tests {
         let text = String::from_utf8_lossy(&raw);
         assert!(!text.contains("top-secret-host"));
         assert!(!text.contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn password_protects_hosts_file() {
+        let (store, _data_dir) = tmp_store();
+        store.upsert(host("protected-host")).unwrap();
+        // No password yet: readable without unlocking.
+        assert!(!store.has_password());
+        assert!(!store.is_locked());
+
+        store.set_password("hunter2pass").unwrap();
+        assert!(store.has_password());
+
+        // A fresh process (same config dir) must be locked until unlocked.
+        let store2 = Store::new(store.settings_path.parent().unwrap());
+        assert!(store2.has_password());
+        assert!(store2.is_locked());
+        assert!(store2.load_hosts().is_err(), "locked store must not load hosts");
+
+        // Wrong password is rejected, correct password unlocks.
+        assert!(!store2.unlock("wrong-password").unwrap());
+        assert!(store2.is_locked());
+        assert!(store2.unlock("hunter2pass").unwrap());
+        assert!(!store2.is_locked());
+        assert_eq!(store2.load_hosts().unwrap()[0].name, "protected-host");
+    }
+
+    #[test]
+    fn password_shorter_than_four_chars_is_rejected() {
+        let (store, _) = tmp_store();
+        assert!(store.set_password("abc").is_err());
+        assert!(!store.has_password());
     }
 
     #[test]

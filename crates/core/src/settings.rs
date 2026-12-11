@@ -19,8 +19,15 @@ pub struct Settings {
     #[serde(default = "default_keepalive")]
     pub keepalive_interval: u64,
     /// Base64-encoded 256-bit key used to encrypt the hosts file.
+    /// Only used by pre-0.1.11 installs that never set a master password.
     #[serde(default)]
     pub encryption_key: Option<String>,
+    /// Base64 salt for the master password (PBKDF2). Present once a password is set.
+    #[serde(default)]
+    pub password_salt: Option<String>,
+    /// Base64 AES-GCM blob used to verify the password without decrypting hosts.
+    #[serde(default)]
+    pub password_check: Option<String>,
 }
 
 /// Settings exposed to the UI (the encryption key is never sent to the frontend).
@@ -48,6 +55,8 @@ impl Default for Settings {
             font_size: default_font_size(),
             keepalive_interval: default_keepalive(),
             encryption_key: None,
+            password_salt: None,
+            password_check: None,
         }
     }
 }

@@ -4,10 +4,16 @@ import type {
   FileEntry,
   HostConfig,
   Metrics,
+  RecordingInfo,
   SessionInfo,
   SessionStatus,
   Settings,
 } from "./types";
+
+export interface PasswordState {
+  hasPassword: boolean;
+  locked: boolean;
+}
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -44,7 +50,14 @@ export const api = {
   sessionMetrics: (id: string) => invoke<Metrics>("session_metrics", { id }),
   listSerialPorts: () => invoke<string[]>("list_serial_ports"),
   appVersion: () => invoke<string>("app_version"),
-  saveRecording: (content: string) => invoke<string>("save_recording", { content }),
+  saveRecording: (content: string, name: string) =>
+    invoke<string>("save_recording", { content, name }),
+  listRecordings: () => invoke<RecordingInfo[]>("list_recordings"),
+  readRecording: (path: string) => invoke<string>("read_recording", { path }),
+
+  passwordState: () => invoke<PasswordState>("password_state"),
+  setPassword: (password: string) => invoke<void>("set_password", { password }),
+  unlockHosts: (password: string) => invoke<boolean>("unlock_hosts", { password }),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {

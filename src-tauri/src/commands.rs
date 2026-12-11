@@ -18,6 +18,53 @@ pub fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+// --- master password -------------------------------------------------------
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordState {
+    /// A master password has been configured.
+    pub has_password: bool,
+    /// Password configured but not yet entered in this session.
+    pub locked: bool,
+}
+
+#[tauri::command]
+pub fn password_state(store: State<'_, Store>) -> PasswordState {
+    PasswordState {
+        has_password: store.has_password(),
+        locked: store.is_locked(),
+    }
+}
+
+#[tauri::command]
+pub fn set_password(
+    app: tauri::AppHandle,
+    store: State<'_, Store>,
+    password: String,
+) -> Result<(), String> {
+    use tauri::Manager;
+    store.set_password(&password).map_err(|e| e.to_string())?;
+
+    // Startup migration runs before a password exists, so it cannot encrypt
+    // legacy data yet. Retry it now that a key is available.
+    if let Some(dir) = store.data_dir() {
+        let _ = store.import_previous_dir(std::path::Path::new(&dir));
+    }
+    for legacy in [app.path().app_data_dir(), app.path().app_config_dir()]
+        .into_iter()
+        .flatten()
+    {
+        let _ = store.migrate_legacy_json(&legacy.join("hosts.json"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn unlock_hosts(store: State<'_, Store>, password: String) -> Result<bool, String> {
+    store.unlock(&password).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn save_settings(
     store: State<'_, Store>,
@@ -205,23 +252,92 @@ pub fn list_serial_ports() -> Result<Vec<String>, String> {
     Ok(ports.into_iter().map(|p| p.port_name).collect())
 }
 
-/// Save a recorded asciicast (.cast) file via a native save dialog.
+/// Save a recorded asciicast (.cast) file into `<data_dir>/session/`.
+///
+/// File name: `<name>-<uuid>.cast`; returns the absolute path.
 #[tauri::command]
-pub async fn save_recording(app: tauri::AppHandle, content: String) -> Result<String, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let picked = app
-        .dialog()
-        .file()
-        .set_file_name("ssh-link_session.cast")
-        .add_filter("asciicast", &["cast"])
-        .blocking_save_file();
-    let Some(picked) = picked else {
-        return Err("cancelled".into());
+pub fn save_recording(
+    store: State<'_, Store>,
+    content: String,
+    name: String,
+) -> Result<String, String> {
+    let data_dir = store
+        .data_dir()
+        .ok_or_else(|| "请先在设置中选择数据保存位置".to_string())?;
+    let dir = std::path::Path::new(&data_dir).join("session");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = if safe.trim().is_empty() {
+        "session".to_string()
+    } else {
+        safe
     };
-    // A URL (e.g. some remote-mounted save locations) can't be written directly.
-    let Some(path) = picked.as_path() else {
-        return Err("无效的保存路径".into());
-    };
-    std::fs::write(path, content).map_err(|e| format!("写入失败：{e}"))?;
+    let file = format!("{}-{}.cast", safe, uuid::Uuid::new_v4());
+    let path = dir.join(file);
+    std::fs::write(&path, content).map_err(|e| format!("写入失败：{e}"))?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// One recording entry shown in the playback picker.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingInfo {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// List recorded sessions from `<data_dir>/session/`, newest first.
+#[tauri::command]
+pub fn list_recordings(store: State<'_, Store>) -> Result<Vec<RecordingInfo>, String> {
+    let Some(data_dir) = store.data_dir() else {
+        return Ok(Vec::new());
+    };
+    let dir = std::path::Path::new(&data_dir).join("session");
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let Ok(entry) = entry else { continue };
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("cast") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        out.push(RecordingInfo {
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path.to_string_lossy().into_owned(),
+            size: meta.len(),
+            modified,
+        });
+    }
+    out.sort_by_key(|r| std::cmp::Reverse(r.modified));
+    Ok(out)
+}
+
+/// Read one `.cast` file for playback.
+#[tauri::command]
+pub fn read_recording(path: String) -> Result<String, String> {
+    std::fs::read_to_string(&path).map_err(|e| format!("读取录屏失败：{e}"))
 }
