@@ -12,6 +12,59 @@ const DURATIONS: { label: string; minutes: number }[] = [
   { label: "24 小时", minutes: 1440 },
 ];
 
+const GROUP_KEY = "ssh-link-ai-groups";
+
+function readGroups(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(GROUP_KEY) || "{}");
+    return v && typeof v === "object" ? (v as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Collapsible settings section so the AI page stays short. */
+function Group({
+  id,
+  title,
+  icon,
+  defaultOpen,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon: "plug" | "activity";
+  defaultOpen: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState<boolean>(() => {
+    const map = readGroups();
+    return id in map ? Boolean(map[id]) : defaultOpen;
+  });
+
+  const toggle = () => {
+    setOpen((prev) => {
+      const next = !prev;
+      const map = readGroups();
+      map[id] = next;
+      localStorage.setItem(GROUP_KEY, JSON.stringify(map));
+      return next;
+    });
+  };
+
+  return (
+    <section className={`ai-group ${open ? "open" : ""}`}>
+      <button className="ai-group-head" onClick={toggle}>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={12} />
+        <span className="ai-group-title">
+          <Icon name={icon} size={13} /> {title}
+        </span>
+      </button>
+      {open && <div className="ai-group-body">{children}</div>}
+    </section>
+  );
+}
+
 function formatRemaining(until: number): string {
   const ms = until - Date.now();
   if (ms <= 0) return "已过期";
@@ -80,13 +133,11 @@ export function AiSettings() {
   const authorized = Boolean(status && status.authorizedUntil > Date.now());
 
   return (
-    <>
-      <h3 className="settings-subtitle">
-        <Icon name="plug" size={13} /> MCP 服务器（供 AI 客户端调用）
-      </h3>
+    <div className="ai-settings">
+      <Group id="mcp" title="MCP 服务器（供 AI 客户端调用）" icon="plug" defaultOpen>
       <p className="settings-hint">
-        开启后本机 AI 客户端可通过 MCP 使用你在 ssh-link 中已保存的设备。授权有有效期，
-        到期自动失效；所有命令都会经过危险命令拦截与敏感信息脱敏。
+        开启后本机 AI 客户端可通过 MCP 使用已保存的设备。授权有有效期，到期自动失效；
+        所有命令都会经过危险命令拦截与敏感信息脱敏。
       </p>
 
       <div className="field">
@@ -151,12 +202,12 @@ export function AiSettings() {
         </div>
       </div>
 
-      <h3 className="settings-subtitle">
-        <Icon name="activity" size={13} /> AI 危险命令检测（可选）
-      </h3>
+      </Group>
+
+      <Group id="ai" title="AI 危险命令检测（可选）" icon="activity" defaultOpen={false}>
       <p className="settings-hint">
-        不配置时仅使用内置规则检测（始终生效）。配置后，命令行会先脱敏再交给模型判断风险，
-        最终采用「规则」与「模型」中更严格的结果；模型不可用时自动回退到规则。
+        不配置时仅用内置规则（始终生效）。配置后命令行先脱敏再交给模型判断，
+        取「规则」与「模型」中更严格的结果；模型不可用时自动回退到规则。
       </p>
 
       <div className="field">
@@ -206,6 +257,7 @@ export function AiSettings() {
           spellCheck={false}
         />
       </div>
-    </>
+      </Group>
+    </div>
   );
 }

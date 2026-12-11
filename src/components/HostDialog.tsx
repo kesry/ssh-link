@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./Icon";
-import { emptyHost, type AuthMethod, type HostConfig } from "../types";
+import { emptyHost, type AdbDevice, type AuthMethod, type HostConfig } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
 import { useStore } from "../store";
@@ -8,6 +8,7 @@ import { useStore } from "../store";
 const BAUDS = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 
 type FieldKey =
+  | "adbSerial"
   | "name"
   | "group"
   | "host"
@@ -27,7 +28,7 @@ export function HostDialog({
 }: {
   host?: HostConfig;
   presetGroup?: string;
-  presetKind?: "ssh" | "serial";
+  presetKind?: "ssh" | "serial" | "adb";
   onSave: (host: HostConfig) => void;
   onClose: () => void;
 }) {
@@ -35,6 +36,7 @@ export function HostDialog({
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
   const [ports, setPorts] = useState<string[]>([]);
+  const [adbDevices, setAdbDevices] = useState<AdbDevice[]>([]);
   const hosts = useStore((s) => s.hosts);
 
   useEffect(() => {
@@ -55,12 +57,20 @@ export function HostDialog({
     void api.listSerialPorts().then(setPorts).catch(() => setPorts([]));
   }, [form.kind]);
 
+  // Discover adb devices while the ADB form is open.
+  useEffect(() => {
+    if (form.kind !== "adb") return;
+    void api.listAdbDevices().then(setAdbDevices).catch(() => setAdbDevices([]));
+  }, [form.kind]);
+
   const set = <K extends keyof HostConfig>(key: K, value: HostConfig[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const setAuth = (auth: AuthMethod) => setForm((f) => ({ ...f, auth }));
 
   const isSerial = form.kind === "serial";
+  const isAdb = form.kind === "adb";
+  const isSsh = !isSerial && !isAdb;
 
   // Existing group names (for the group dropdown), excluding built-ins handled
   // by the tree (they're still valid plain group strings here).
@@ -72,9 +82,10 @@ export function HostDialog({
   // Password may be empty (prompted at connect time); group is optional.
   const errors: Partial<Record<FieldKey, boolean>> = {
     name: !form.name.trim(),
-    host: !isSerial && !form.host.trim(),
-    username: !isSerial && !form.username.trim(),
+    host: isSsh && !form.host.trim(),
+    username: isSsh && !form.username.trim(),
     serialPort: isSerial && !form.serialPort.trim(),
+    adbSerial: isAdb && !(form.adbSerial ?? "").trim(),
   };
   const hasErrors = Object.values(errors).some(Boolean);
 
@@ -88,7 +99,17 @@ export function HostDialog({
     // Serial profiles never carry ssh credentials.
     const clean: HostConfig = isSerial
       ? { ...form, id, auth: { type: "agent" }, host: "", port: 22, username: "" }
-      : { ...form, id };
+      : isAdb
+        ? {
+            ...form,
+            id,
+            auth: { type: "agent" },
+            host: "",
+            port: 22,
+            username: "",
+            serialPort: (form.adbSerial ?? "").trim(),
+          }
+        : { ...form, id };
     onSave(clean);
   };
 
@@ -104,17 +125,14 @@ export function HostDialog({
           <div className="field">
             <span>连接类型</span>
             <div className="segmented">
-              <button
-                className={!isSerial ? "active" : ""}
-                onClick={() => set("kind", "ssh")}
-              >
+              <button className={isSsh ? "active" : ""} onClick={() => set("kind", "ssh")}>
                 SSH
               </button>
-              <button
-                className={isSerial ? "active" : ""}
-                onClick={() => set("kind", "serial")}
-              >
+              <button className={isSerial ? "active" : ""} onClick={() => set("kind", "serial")}>
                 串口
+              </button>
+              <button className={isAdb ? "active" : ""} onClick={() => set("kind", "adb")}>
+                ADB
               </button>
             </div>
           </div>
@@ -150,7 +168,7 @@ export function HostDialog({
             </div>
           </label>
 
-          {!isSerial ? (
+          {isSsh ? (
             <>
               <div className="field-row">
                 <label className={`field ${showError("host") ? "invalid" : ""}`}>
@@ -266,6 +284,53 @@ export function HostDialog({
                   </label>
                 </>
               )}
+            </>
+          ) : isAdb ? (
+            <>
+              <div className="field-row">
+                <label className={`field ${showError("adbSerial") ? "invalid" : ""}`}>
+                  <span>
+                    ADB 设备 <em>*</em>
+                  </span>
+                  <div className="combo-input">
+                    <input
+                      value={form.adbSerial ?? ""}
+                      onChange={(e) => set("adbSerial", e.target.value)}
+                      onBlur={() => markTouched("adbSerial")}
+                      placeholder="设备序列号，如 R58M12345AB"
+                    />
+                    {adbDevices.length > 0 && (
+                      <Dropdown
+                        value={
+                          adbDevices.some((d) => d.serial === (form.adbSerial ?? ""))
+                            ? (form.adbSerial ?? "")
+                            : ""
+                        }
+                        onChange={(v) => {
+                          const dev = adbDevices.find((d) => d.serial === v);
+                          setForm((f) => ({
+                            ...f,
+                            adbSerial: v,
+                            serialPort: v,
+                            name: f.name.trim() ? f.name : dev?.model || v,
+                          }));
+                        }}
+                        placeholder="已检测"
+                        options={adbDevices.map((d) => ({
+                          value: d.serial,
+                          label: `${d.model || d.serial} (${d.state})`,
+                        }))}
+                      />
+                    )}
+                  </div>
+                  {showError("adbSerial") && (
+                    <small className="field-error">请选择或填写 ADB 设备</small>
+                  )}
+                  <small className="field-hint">
+                    双击该连接会自动向手机发起 USB 调试授权并进入 adb shell。
+                  </small>
+                </label>
+              </div>
             </>
           ) : (
             <>

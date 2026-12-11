@@ -50,6 +50,7 @@ export default function App() {
     setHostsHeight,
     setSendHeight,
     scanSerialPorts,
+    scanAdbDevices,
     lock,
     recordingPlayerOpen,
   } = store;
@@ -58,12 +59,16 @@ export default function App() {
     void init();
   }, [init]);
 
-  // Serial port auto-scan: baseline once on start, then poll for new ports.
+  // Serial port + ADB device auto-scan: baseline once, then poll for new ones.
   useEffect(() => {
     void scanSerialPorts();
-    const t = setInterval(() => void scanSerialPorts(), 4000);
+    void scanAdbDevices();
+    const t = setInterval(() => {
+      void scanSerialPorts();
+      void scanAdbDevices();
+    }, 4000);
     return () => clearInterval(t);
-  }, [scanSerialPorts]);
+  }, [scanSerialPorts, scanAdbDevices]);
 
   // Suppress the light, GTK-themed native webview menu everywhere; the app
   // draws its own theme-aware context menus.

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AdbDevice,
   FileEntry,
   HostConfig,
   McpStatus,
@@ -55,6 +56,8 @@ export const api = {
     invoke<string>("save_recording", { content, name }),
   listRecordings: () => invoke<RecordingInfo[]>("list_recordings"),
   readRecording: (path: string) => invoke<string>("read_recording", { path }),
+  listAdbDevices: () => invoke<AdbDevice[]>("list_adb_devices"),
+
   deleteRecording: (path: string) => invoke<void>("delete_recording", { path }),
 
   mcpStatus: () => invoke<McpStatus>("mcp_status"),

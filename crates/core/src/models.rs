@@ -29,13 +29,14 @@ impl AuthMethod {
     }
 }
 
-/// Connection transport: SSH over TCP, or a local serial port.
+/// Connection transport: SSH over TCP, a local serial port, or an ADB device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnectionKind {
     #[default]
     Ssh,
     Serial,
+    Adb,
 }
 
 /// A saved host / connection profile (SSH or serial).
@@ -77,6 +78,10 @@ pub struct HostConfig {
     // --- serial fields ---
     #[serde(default)]
     pub serial_port: String,
+    // --- adb fields ---
+    /// adb device serial (also accepted in `serial_port`).
+    #[serde(default)]
+    pub adb_serial: String,
     #[serde(default = "default_baud")]
     pub baud_rate: u32,
     #[serde(default = "default_data_bits")]
@@ -92,6 +97,7 @@ impl HostConfig {
     pub fn summary(&self) -> String {
         match self.kind {
             ConnectionKind::Serial => format!("串口 {}", self.serial_port),
+            ConnectionKind::Adb => format!("ADB {}", self.adb_serial),
             ConnectionKind::Ssh => format!("{}@{}", self.username, self.host),
         }
     }

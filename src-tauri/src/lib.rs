@@ -94,6 +94,7 @@ pub fn run() {
             commands::sftp_mkdir,
             commands::session_metrics,
             commands::list_serial_ports,
+            commands::list_adb_devices,
             commands::app_version,
             commands::save_recording,
             commands::list_recordings,

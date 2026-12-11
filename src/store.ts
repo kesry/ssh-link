@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "./api";
+import { emptyHost } from "./types";
 import type {
   FileEntry,
   HostConfig,
@@ -33,7 +34,7 @@ interface HostDialogState {
   /** Preset group (used by the group "+" button). */
   presetGroup?: string;
   /** Preset connection kind (used by the serial-group "+" button). */
-  presetKind?: "ssh" | "serial";
+  presetKind?: "ssh" | "serial" | "adb";
 }
 
 /** Theme-aware modal payload; ask() resolves with user's answer. */
@@ -94,6 +95,7 @@ interface AppState {
   sendHeight: number;
   notices: string[];
   seenPorts: string[];
+  seenAdbSerials: string[];
 
   /** Bumped whenever a page is appended out-of-band (e.g. from a paste). */
   sendPagesVersion: number;
@@ -165,11 +167,13 @@ interface AppState {
   setHostsHeight: (h: number) => void;
   setSendHeight: (h: number) => void;
 
-  openHostDialog: (host?: HostConfig, preset?: { group?: string; kind?: "ssh" | "serial" }) => void;
+  openHostDialog: (host?: HostConfig, preset?: { group?: string; kind?: "ssh" | "serial" | "adb" }) => void;
   closeHostDialog: () => void;
   moveHostToGroup: (hostId: string, group: string) => Promise<void>;
   createGroup: (name: string) => Promise<void>;
   scanSerialPorts: () => Promise<void>;
+  /** Detect adb devices and auto-add them to the ADB group. */
+  scanAdbDevices: () => Promise<void>;
   clearNotices: () => void;
 
   /** Show a themed modal; resolves with the user's answer. */
@@ -351,6 +355,7 @@ export const useStore = create<AppState>()((set, get) => ({
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
   notices: [],
   seenPorts: [],
+  seenAdbSerials: [],
   history: readHistory(),
   sendPagesVersion: 0,
   snippets: readSnippets(),
@@ -847,6 +852,41 @@ export const useStore = create<AppState>()((set, get) => ({
     const groups = new Set<string>(JSON.parse(localStorage.getItem("ssh-link-groups") || "[]"));
     groups.add(trimmed);
     localStorage.setItem("ssh-link-groups", JSON.stringify([...groups]));
+    await get().refreshHosts();
+  },
+
+  scanAdbDevices: async () => {
+    if (get().lock) return;
+    const { seenAdbSerials, hosts } = get();
+    const devices = await api.listAdbDevices().catch(() => []);
+    const usable = devices.filter((d) => d.state !== "offline");
+    const serials = usable.map((d) => d.serial);
+    const fresh = usable.filter((d) => !seenAdbSerials.includes(d.serial));
+    if (fresh.length === 0) {
+      if (serials.join() !== seenAdbSerials.join()) set({ seenAdbSerials: serials });
+      return;
+    }
+    const notices = fresh.map((d) => `检测到新 ADB 设备：${d.serial}${d.model ? `（${d.model}）` : ""}`);
+    set({ seenAdbSerials: serials, notices: [...get().notices, ...notices] });
+
+    for (const d of fresh) {
+      if (hosts.some((h) => h.kind === "adb" && (h.adbSerial === d.serial || h.serialPort === d.serial))) {
+        continue;
+      }
+      const host: HostConfig = {
+        ...emptyHost(),
+        id: "",
+        name: d.model ? `${d.model} (${d.serial})` : d.serial,
+        group: "",
+        kind: "adb",
+        host: "",
+        username: "",
+        adbSerial: d.serial,
+        serialPort: d.serial,
+        keepaliveInterval: get().settings.keepaliveInterval,
+      };
+      await api.saveHost(host);
+    }
     await get().refreshHosts();
   },
 

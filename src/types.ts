@@ -3,7 +3,7 @@ export type AuthMethod =
   | { type: "password"; password: string }
   | { type: "privateKey"; keyPath: string; passphrase: string | null };
 
-export type ConnectionKind = "ssh" | "serial";
+export type ConnectionKind = "ssh" | "serial" | "adb";
 
 export interface HostConfig {
   id: string;
@@ -18,6 +18,8 @@ export interface HostConfig {
   keepaliveInterval: number;
   notes: string;
   serialPort: string;
+  /** adb device serial (used when kind === "adb"). */
+  adbSerial?: string;
   baudRate: number;
   dataBits: number;
   parity: string;
@@ -125,6 +127,13 @@ export interface Metrics {
   lsblk: LsblkRow[];
 }
 
+/** One device reported by `adb devices`. */
+export interface AdbDevice {
+  serial: string;
+  state: string;
+  model: string;
+}
+
 export interface Settings {
   dataDir: string | null;
   theme: string;
@@ -159,6 +168,7 @@ export function emptyHost(): HostConfig {
     keepaliveInterval: 30,
     notes: "",
     serialPort: "",
+    adbSerial: "",
     baudRate: 115200,
     dataBits: 8,
     parity: "none",

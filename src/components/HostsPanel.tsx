@@ -20,6 +20,7 @@ interface Ghost {
 // Built-in group sentinels rendered by the tree (not stored on the host).
 const GROUP_UNGROUPED = "\u0000ungrouped";
 const GROUP_SERIAL = "\u0000serial";
+const GROUP_ADB = "\u0000adb";
 
 export function HostsPanel() {
   const {
@@ -95,7 +96,8 @@ export function HostsPanel() {
       const groupEl = el?.closest?.(".tree-group") as HTMLElement | null;
       const key = groupEl?.dataset?.groupKey;
       if (key !== undefined && key !== null) {
-        const builtin = key === GROUP_UNGROUPED || key === GROUP_SERIAL;
+        const builtin =
+          key === GROUP_UNGROUPED || key === GROUP_SERIAL || key === GROUP_ADB;
         const targetGroup = builtin ? "" : key;
         void moveHostToGroup(d.id, targetGroup);
       }
@@ -117,6 +119,7 @@ export function HostsPanel() {
   const customGroups = new Map<string, HostConfig[]>();
   const ungrouped: HostConfig[] = [];
   const ungroupedSerial: HostConfig[] = [];
+  const ungroupedAdb: HostConfig[] = [];
 
   for (const h of hosts) {
     if (h.group.trim()) {
@@ -125,6 +128,8 @@ export function HostsPanel() {
       customGroups.set(h.group, list);
     } else if (h.kind === "serial") {
       ungroupedSerial.push(h);
+    } else if (h.kind === "adb") {
+      ungroupedAdb.push(h);
     } else {
       ungrouped.push(h);
     }
@@ -136,6 +141,7 @@ export function HostsPanel() {
   const sections: Array<{ key: string; title: string; list: HostConfig[]; builtin: boolean }> = [
     { key: GROUP_UNGROUPED, title: "未分组", list: ungrouped, builtin: true },
     { key: GROUP_SERIAL, title: "串口", list: ungroupedSerial, builtin: true },
+    { key: GROUP_ADB, title: "ADB", list: ungroupedAdb, builtin: true },
     ...[...allGroupNames].map((group) => ({
       key: group,
       title: group,
@@ -151,6 +157,8 @@ export function HostsPanel() {
     }
     if (section.key === GROUP_SERIAL) {
       openHostDialog(undefined, { kind: "serial" });
+    } else if (section.key === GROUP_ADB) {
+      openHostDialog(undefined, { kind: "adb" });
     } else if (section.builtin) {
       openHostDialog();
     } else {
@@ -159,8 +167,11 @@ export function HostsPanel() {
   };
 
   // Endpoint shown on hover: ip:port for SSH, device name for serial.
-  const endpointOf = (h: HostConfig) =>
-    h.kind === "serial" ? h.serialPort || "串口" : `${h.host}:${h.port}`;
+  const endpointOf = (h: HostConfig) => {
+    if (h.kind === "serial") return h.serialPort || "串口";
+    if (h.kind === "adb") return h.adbSerial || h.serialPort || "ADB 设备";
+    return `${h.host}:${h.port}`;
+  };
 
   const renderHost = (h: HostConfig, depth: number) => (
     <div
@@ -189,7 +200,11 @@ export function HostsPanel() {
       }}
     >
       <span className={`host-dot ${connectedHostIds.has(h.id) ? "on" : ""}`} />
-      <Icon name={h.kind === "serial" ? "plug" : "server"} size={12} className="host-kind" />
+      <Icon
+        name={h.kind === "serial" ? "plug" : h.kind === "adb" ? "chip" : "server"}
+        size={12}
+        className="host-kind"
+      />
       <span className="tree-host-name">{h.name}</span>
     </div>
   );
@@ -240,7 +255,13 @@ export function HostsPanel() {
                 <span className="tree-count">{section.list.length}</span>
                 <button
                   className="icon-btn group-add"
-                  title={section.key === GROUP_SERIAL ? "新建串口连接" : "新建连接"}
+                  title={
+                    section.key === GROUP_SERIAL
+                      ? "新建串口连接"
+                      : section.key === GROUP_ADB
+                        ? "新建 ADB 连接"
+                        : "新建连接"
+                  }
                   onClick={(e) => {
                     e.stopPropagation();
                     newFromGroup(section);

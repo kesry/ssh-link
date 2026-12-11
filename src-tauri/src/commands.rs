@@ -457,3 +457,11 @@ pub fn mcp_stop(
     store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
 }
+
+// --- ADB -------------------------------------------------------------------
+
+/// Devices currently reported by the local adb server.
+#[tauri::command]
+pub fn list_adb_devices() -> Vec<ssh_link_core::AdbDevice> {
+    ssh_link_core::adb::list_devices()
+}

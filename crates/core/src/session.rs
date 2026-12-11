@@ -116,6 +116,13 @@ impl SessionManager {
                         code: None,
                     });
                 }
+                crate::models::ConnectionKind::Adb => {
+                    crate::adb::run_adb_session(host, stdin_rx, id.clone(), events.clone()).await;
+                    let _ = events.send(SessionEvent::Exit {
+                        id: id.clone(),
+                        code: None,
+                    });
+                }
                 crate::models::ConnectionKind::Ssh => {
                     match ssh::connect_and_shell(&host, cols, rows, &id, &events).await {
                         Ok((handle, channel)) => {
