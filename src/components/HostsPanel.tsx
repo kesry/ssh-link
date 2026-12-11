@@ -37,6 +37,19 @@ export function HostsPanel() {
   const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
   const [hostMenuOpen, setHostMenuOpen] = useExclusiveMenu("hosts-host");
   const [panelMenuOpen, setPanelMenuOpen] = useExclusiveMenu("hosts-panel");
+
+  /**
+   * Fire a context-menu action on mousedown.
+   * Using mousedown (instead of click) keeps it reliable: any global
+   * "close the menu" listener runs after we already handled the action.
+   */
+  const pick = (action: () => void) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu(null);
+    setHostMenuOpen(false);
+    action();
+  };
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [ghost, setGhost] = useState<Ghost | null>(null);
 
@@ -259,11 +272,14 @@ export function HostsPanel() {
           className="ctx-menu"
           data-menu="hosts-panel"
           style={{ left: panelMenu.x, top: panelMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
           <div
             className="ctx-item"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
               setPanelMenu(null);
               setPanelMenuOpen(false);
               if (canConnect) openHostDialog();
@@ -274,7 +290,9 @@ export function HostsPanel() {
           </div>
           <div
             className="ctx-item"
-            onClick={() => {
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
               setPanelMenu(null);
               setPanelMenuOpen(false);
               openGroupDialog();
@@ -290,61 +308,51 @@ export function HostsPanel() {
           className="ctx-menu"
           data-menu="hosts-host"
           style={{ left: menu.x, top: menu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         >
           <div
             className="ctx-item"
-            onClick={() => {
-              setMenu(null);
-              setHostMenuOpen(false);
+            onMouseDown={pick(() => {
               if (canConnect) void connectHost(menu.host.id);
-            }}
+            })}
           >
             连接
           </div>
-          <div
-            className="ctx-item"
-            onClick={() => {
-              setMenu(null);
-              setHostMenuOpen(false);
-              openHostDialog(menu.host);
-            }}
-          >
+          <div className="ctx-item" onMouseDown={pick(() => openHostDialog(menu.host))}>
             编辑
           </div>
           <div
             className="ctx-item"
-            onClick={() => {
-              setMenu(null);
-              setHostMenuOpen(false);
-              void themedConfirm("删除主机", `确定删除「${menu.host.name}」？`).then((ok) => {
-                if (ok) void removeHost(menu.host.id);
+            onMouseDown={pick(() => {
+              const host = menu.host;
+              void themedConfirm("删除主机", `确定删除「${host.name}」？`).then((ok) => {
+                if (ok) void removeHost(host.id);
               });
-            }}
+            })}
           >
             删除
           </div>
           <div className="ctx-sep" />
           <div
             className="ctx-item"
-            onClick={async () => {
+            onMouseDown={pick(() => {
               const host = menu.host;
-              setMenu(null);
-              setHostMenuOpen(false);
               const { showBusy, hideBusy } = useStore.getState();
               showBusy("测试连通性", `正在连接「${host.name}」…`);
-              try {
-                const msg = await testHost(host);
-                hideBusy();
-                void themedAlert("测试连通性", `「${host.name}」连通性测试成功\n\n${msg}`);
-              } catch (e) {
-                hideBusy();
-                void themedAlert(
-                  "测试连通性",
-                  `「${host.name}」连通性测试失败\n\n${e instanceof Error ? e.message : String(e)}`,
-                );
-              }
-            }}
+              void testHost(host)
+                .then((msg) => {
+                  hideBusy();
+                  void themedAlert("测试连通性", `「${host.name}」连通性测试成功\n\n${msg}`);
+                })
+                .catch((e) => {
+                  hideBusy();
+                  void themedAlert(
+                    "测试连通性",
+                    `「${host.name}」连通性测试失败\n\n${e instanceof Error ? e.message : String(e)}`,
+                  );
+                });
+            })}
           >
             测试连通性
           </div>

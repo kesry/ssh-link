@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api";
 import { useStore, type Snippet } from "../store";
 import { Icon } from "./Icon";
@@ -20,14 +20,6 @@ export function CommandBar() {
   const [popOpen, setPopOpen] = useExclusiveMenu("cmdbar-pop");
   const [histIdx, setHistIdx] = useState(-1);
   const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setPanel(null);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, []);
 
   const run = (text: string) => {
     if (!activeId || !text.trim()) return;
@@ -86,7 +78,7 @@ export function CommandBar() {
   };
 
   return (
-    <div className="commandbar" ref={wrapRef}>
+    <div className="commandbar" data-menu="cmdbar-pop" ref={wrapRef}>
       <span className="cmd-prompt">$</span>
       <input
         value={cmd}

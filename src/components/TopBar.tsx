@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
@@ -14,14 +14,6 @@ export function TopBar() {
   const openRecordingPlayer = useStore((s) => s.openRecordingPlayer);
   const [open, setOpen] = useExclusiveMenu("notices");
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, []);
 
   return (
     <header className="topbar" data-tauri-drag-region>
@@ -66,7 +58,7 @@ export function TopBar() {
         <button className="win-btn" title="切换主题" onClick={toggleTheme}>
           <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
         </button>
-        <div className="notice-wrap" ref={ref}>
+        <div className="notice-wrap" data-menu="notices" ref={ref}>
           <button
             className="win-btn"
             title="通知"

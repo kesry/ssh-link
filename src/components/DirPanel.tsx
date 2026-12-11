@@ -157,7 +157,7 @@ export function DirPanel() {
           <button className="icon-btn" title="刷新" onClick={() => void refreshDir()}>
             <Icon name="refresh" size={13} />
           </button>
-          <span className="more-wrap">
+          <span className="more-wrap" data-menu="dir-more">
             <button
               className="icon-btn"
               title="更多"
@@ -169,7 +169,7 @@ export function DirPanel() {
               <Icon name="more" size={13} />
             </button>
             {moreOpen && (
-              <div className="ctx-menu more-menu" data-menu="dir-more" onClick={(e) => e.stopPropagation()}>
+              <div className="ctx-menu more-menu" onClick={(e) => e.stopPropagation()}>
                 <div
                   className="ctx-item"
                   onClick={() => {

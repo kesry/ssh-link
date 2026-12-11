@@ -7,6 +7,10 @@ import { useStore } from "./store";
  * Only one context menu / popover may be open at a time app-wide: opening a
  * menu claims the global slot, which closes every other menu automatically.
  * Also closes on any outside click or Escape.
+ *
+ * NOTE: closing is driven by `click` (NOT `mousedown`). A mousedown-driven
+ * closer unmounts the menu before the click lands, so menu items silently stop
+ * working — that bug hit every context menu in the app.
  */
 export function useExclusiveMenu(id: string) {
   const activeMenu = useStore((s) => s.activeMenu);
@@ -19,7 +23,7 @@ export function useExclusiveMenu(id: string) {
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       // Clicks inside the owning menu are handled by the component itself.
       if (target?.closest(`[data-menu="${id}"]`)) return;
@@ -28,10 +32,12 @@ export function useExclusiveMenu(id: string) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setActiveMenu(null);
     };
-    window.addEventListener("mousedown", onDown);
+    // `click` on window runs after React's own handlers (root container), so
+    // item actions always get a chance to run first.
+    window.addEventListener("click", onClick);
     window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("click", onClick);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, id, setActiveMenu]);
