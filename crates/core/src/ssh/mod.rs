@@ -397,22 +397,41 @@ echo '@@UPTIME@@'; cat /proc/uptime
 echo '@@HOST@@'; hostname 2>/dev/null; uname -m; uname -r; nproc 2>/dev/null
 echo '@@OS@@'; grep -E '^(PRETTY_NAME|NAME)=' /etc/os-release 2>/dev/null
 echo '@@PWD@@'; (
+  # Report the *interactive shell's* cwd. NEVER fall back to `pwd`: this script
+  # runs in its own exec channel whose cwd is $HOME, which used to yank the file
+  # browser back to /root. Unknown cwd stays empty instead.
   self=$$
-  pp=$(awk '{print $4}' /proc/$self/stat 2>/dev/null)
-  if [ -n "$pp" ]; then
-    for d in /proc/[0-9]*; do
-      pid=${d#/proc/}
-      [ "$pid" = "$self" ] && continue
-      [ "$(awk '{print $4}' "$d/stat" 2>/dev/null)" = "$pp" ] || continue
-      c=$(cat "$d/comm" 2>/dev/null)
-      case "$c" in
-        bash|zsh|sh|dash|fish|ash|ksh)
-          readlink "$d/cwd" 2>/dev/null && exit 0
-          ;;
-      esac
-    done
-  fi
-  pwd
+  mypp=$(awk '/^PPid:/{print $2}' /proc/$self/status 2>/dev/null)
+  mysid=$(awk '{print $6}' /proc/$self/stat 2>/dev/null)
+  best=
+  best_score=0
+  for d in /proc/[0-9]*; do
+    pid=${d#/proc/}
+    [ "$pid" = "$self" ] && continue
+    # Only processes that own a terminal can be the interactive shell.
+    case "$(readlink "$d/fd/0" 2>/dev/null)" in
+      /dev/pts/*|/dev/tty*) ;;
+      *) continue ;;
+    esac
+    t=$(readlink "$d/cwd" 2>/dev/null)
+    [ -n "$t" ] || continue
+    c=$(cat "$d/comm" 2>/dev/null)
+    shell=0
+    case "$c" in
+      -*bash|bash|zsh|sh|dash|fish|ash|ksh|mksh|tcsh|csh) shell=1 ;;
+    esac
+    ppid=$(awk '/^PPid:/{print $2}' "$d/status" 2>/dev/null)
+    sid=$(awk '{print $6}' "$d/stat" 2>/dev/null)
+    score=0
+    [ "$ppid" = "$mypp" ] && score=$((score + 4))
+    [ "$sid" = "$mysid" ] && score=$((score + 2))
+    [ "$shell" = "1" ] && score=$((score + 2))
+    if [ "$score" -gt "$best_score" ]; then
+      best=$t
+      best_score=$score
+    fi
+  done
+  [ -n "$best" ] && echo "$best"
 )
 "#;
 
@@ -658,10 +677,18 @@ fn parse_metrics(secs: &HashMap<String, String>) -> Metrics {
     // Raw lsblk tree rows for the disk card (tree order + nesting depth).
     m.lsblk = parse_lsblk_tree(secs.get("LSBLKTREE"));
 
-    // Current working directory reported by the shell
+    // Current working directory reported by the shell. Only accept a single
+    // absolute path: a stray line here would send the file browser somewhere
+    // bogus (this is what made it jump back to $HOME).
     m.cwd = secs
         .get("PWD")
-        .map(|s| s.trim().to_string())
+        .map(|s| {
+            s.lines()
+                .map(str::trim)
+                .find(|line| line.starts_with('/'))
+                .unwrap_or_default()
+                .to_string()
+        })
         .unwrap_or_default();
 
     m
