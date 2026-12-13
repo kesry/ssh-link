@@ -3302,3 +3302,14 @@ body.resizing .splitter::after {
 .notice-item:hover {
   background: var(--bg-elev-2);
 }
+
+/* ---------- Panel header action group ---------- */
+/* Keeps header buttons clustered at the right edge instead of letting
+   space-between spread them across the bar. */
+.panel-head .panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+}
