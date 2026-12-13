@@ -3144,9 +3144,7 @@ body.resizing .splitter::after {
 
 /* ---------- Disk partition visibility menu ---------- */
 .parts-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
+  position: fixed;
   width: 240px;
   max-height: 280px;
   display: flex;
@@ -3264,6 +3262,11 @@ body.resizing .splitter::after {
 
 /* ---------- Notification dropdown ---------- */
 .notice-menu {
+  /* Anchor under the bell, growing leftwards so it never leaves the window. */
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: auto;
   min-width: 260px;
   max-width: 360px;
   max-height: 320px;

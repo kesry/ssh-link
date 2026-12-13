@@ -128,6 +128,7 @@ export function SystemPanel() {
   const [netIface, setNetIface] = useState("");
   const [overrides, setOverrides] = useState<Record<string, boolean>>(() => readPartOverrides());
   const [partsOpen, setPartsOpen] = useExclusiveMenu("sys-parts");
+  const [partsPos, setPartsPos] = useState<{ top: number; right: number } | null>(null);
 
   // Fall back to "全部" when the selected interface disappears.
   useEffect(() => {
@@ -275,12 +276,30 @@ export function SystemPanel() {
               <button
                 className="card-action"
                 title="分区显示/隐藏"
-                onClick={() => setPartsOpen(!partsOpen)}
+                onClick={(e) => {
+                  if (partsOpen) {
+                    setPartsOpen(false);
+                    return;
+                  }
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setPartsPos({
+                    top: r.bottom + 4,
+                    right: Math.max(8, window.innerWidth - r.right),
+                  });
+                  setPartsOpen(true);
+                }}
               >
                 <Icon name="more" size={12} />
               </button>
               {partsOpen && (
-                <div className="ctx-menu parts-menu" onClick={(e) => e.stopPropagation()}>
+                <div
+                  className="ctx-menu parts-menu"
+                  style={{
+                    top: partsPos?.top ?? 0,
+                    right: partsPos?.right ?? 0,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <div className="parts-menu-head">分区显示</div>
                   <div className="parts-menu-body">
                     {allRows.map((r) => (

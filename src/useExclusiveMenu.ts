@@ -25,8 +25,9 @@ export function useExclusiveMenu(id: string) {
     if (!open) return;
     const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      // Clicks inside the owning menu are handled by the component itself.
-      if (target?.closest(`[data-menu="${id}"]`)) return;
+      // Clicks on any menu element (own menu or another trigger) are handled by
+      // the owning component; closing here would cancel the new selection.
+      if (target?.closest("[data-menu]")) return;
       setActiveMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
