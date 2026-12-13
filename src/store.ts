@@ -96,6 +96,11 @@ interface AppState {
   sendHeight: number;
   notices: string[];
   seenPorts: string[];
+  /**
+   * Devices discovered from the live USB state (serial ports + adb devices).
+   * They are NEVER written to the hosts file — they exist only while attached.
+   */
+  detectedHosts: HostConfig[];
 
   /** Bumped whenever a page is appended out-of-band (e.g. from a paste). */
   sendPagesVersion: number;
@@ -176,6 +181,8 @@ interface AppState {
   pushNotice: (text: string) => void;
   /** Reload hosts from disk and rescan serial + ADB devices. */
   reloadHosts: () => Promise<void>;
+  /** Delete device entries that earlier versions auto-saved to the hosts file. */
+  pruneAutoSavedHosts: () => Promise<void>;
   /** Detect adb devices once (used on startup). */
   scanAdbDevices: () => Promise<void>;
   /** Apply a pushed device list from the backend watcher. */
@@ -361,6 +368,7 @@ export const useStore = create<AppState>()((set, get) => ({
   sendHeight: savedLayout.sendHeight ?? defaultSendHeight,
   notices: [],
   seenPorts: [],
+  detectedHosts: [],
   history: readHistory(),
   sendPagesVersion: 0,
   snippets: readSnippets(),
@@ -396,6 +404,9 @@ export const useStore = create<AppState>()((set, get) => ({
     }
     const hosts = await api.listHosts().catch(() => []);
     set({ settings, hosts, sessions, ready: true, theme, lock: null });
+    // Older versions saved auto-detected devices into the hosts file; drop them
+    // so the list always reflects the live USB state.
+    void get().pruneAutoSavedHosts();
   },
 
   unlock: async (password) => {
@@ -447,7 +458,11 @@ export const useStore = create<AppState>()((set, get) => ({
     ]),
 
   connectHost: async (hostId) => {
-    const info = await api.sessionStart(hostId, 120, 30);
+    // Auto-detected devices are not saved, so start them from memory.
+    const detected = get().detectedHosts.find((h) => h.id === hostId);
+    const info = detected
+      ? await api.sessionStartRaw(detected, 120, 30)
+      : await api.sessionStart(hostId, 120, 30);
     set((s) => ({
       sessions: [...s.sessions, { ...info, tabKey: crypto.randomUUID() }],
       activeId: info.id,
@@ -583,7 +598,10 @@ export const useStore = create<AppState>()((set, get) => ({
     const target = get().sessions.find((x) => x.id === id);
     if (!target) return;
     try {
-      const info = await api.sessionStart(target.hostId, 120, 30);
+      const detected = get().detectedHosts.find((h) => h.id === target.hostId);
+      const info = detected
+        ? await api.sessionStartRaw(detected, 120, 30)
+        : await api.sessionStart(target.hostId, 120, 30);
       // Replace in place so the tab (and its terminal) stays where it is.
       set((s) => ({
         sessions: s.sessions.map((x) =>
@@ -867,46 +885,57 @@ export const useStore = create<AppState>()((set, get) => ({
 
   applyAdbDevices: async (devices) => {
     if (get().lock) return;
-    const { hosts } = get();
     const usable = (devices ?? []).filter((d) => d.state !== "offline");
-    const fresh = usable.filter(
-      (d) =>
-        !hosts.some(
-          (h) => h.kind === "adb" && (h.adbSerial === d.serial || h.serialPort === d.serial),
+    const { detectedHosts } = get();
+    const known = new Set(
+      detectedHosts.filter((h) => h.kind === "adb").map((h) => h.adbSerial ?? h.serialPort),
+    );
+
+    usable
+      .filter((d) => !known.has(d.serial))
+      .forEach((d) =>
+        get().pushNotice(
+          `已检测到 ADB 设备 ${d.model ? `${d.model}（${d.serial}）` : d.serial}，状态 ${d.state}`,
         ),
-    );
-    if (fresh.length === 0) return;
+      );
 
-    fresh.forEach((d) =>
-      get().pushNotice(
-        `已检测到 ADB 设备 ${d.model ? `${d.model}（${d.serial}）` : d.serial}，状态 ${d.state}`,
-      ),
-    );
-
-    for (const d of fresh) {
-      const host: HostConfig = {
-        ...emptyHost(),
-        id: "",
-        name: d.model ? `${d.model} (${d.serial})` : d.serial,
-        group: "",
-        kind: "adb",
-        host: "",
-        username: "",
-        adbSerial: d.serial,
-        serialPort: d.serial,
-        keepaliveInterval: get().settings.keepaliveInterval,
-      };
-      await api.saveHost(host);
-    }
-    await get().refreshHosts();
+    // Detected devices are derived from the live USB state — never persisted.
+    const adbHosts: HostConfig[] = usable.map((d) => ({
+      ...emptyHost(),
+      id: `detected-adb:${d.serial}`,
+      name: d.model ? `${d.model} (${d.serial})` : d.serial,
+      group: "",
+      kind: "adb",
+      adbSerial: d.serial,
+      serialPort: d.serial,
+      keepaliveInterval: get().settings.keepaliveInterval,
+    }));
+    const serialHosts = detectedHosts.filter((h) => h.kind === "serial");
+    set({ detectedHosts: [...serialHosts, ...adbHosts] });
   },
-
   pushNotice: (text) => {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, "0");
     const mm = String(now.getMinutes()).padStart(2, "0");
     const ss = String(now.getSeconds()).padStart(2, "0");
     set({ notices: [`[${hh}:${mm}:${ss}] ${text}`, ...get().notices].slice(0, 50) });
+  },
+
+  pruneAutoSavedHosts: async () => {
+    const { hosts } = get();
+    const junk = hosts.filter((h) => {
+      if (h.group.trim()) return false;
+      if (h.kind === "serial") return h.name === h.serialPort;
+      if (h.kind === "adb") {
+        const serial = h.adbSerial || h.serialPort;
+        return Boolean(serial) && (h.name === serial || h.name.includes(serial));
+      }
+      return false;
+    });
+    if (junk.length === 0) return;
+    for (const h of junk) await api.deleteHost(h.id).catch(() => undefined);
+    await get().refreshHosts();
+    get().pushNotice(`已清理 ${junk.length} 条自动检测的临时设备记录`);
   },
 
   reloadHosts: async () => {
@@ -919,42 +948,27 @@ export const useStore = create<AppState>()((set, get) => ({
   scanSerialPorts: async () => {
     // Never touch the hosts file while the master password is still locked.
     if (get().lock) return;
-    const { seenPorts, hosts } = get();
+    const { seenPorts, detectedHosts } = get();
     const ports = await api.listSerialPorts().catch(() => [] as string[]);
-    const fresh = ports.filter((p) => !seenPorts.includes(p));
-    if (fresh.length > 0) {
-      // New serial profiles default to 115200 8N1 — report it in the notice.
-      fresh.forEach((p) => get().pushNotice(`已检测到串口 ${p}（波特率 115200）`));
-      set({ seenPorts: ports });
-      // Auto-add discovered serial ports to the 串口 group (kind=serial, no group).
-      for (const p of fresh) {
-        if (hosts.some((h) => h.serialPort === p)) continue;
-        const host: HostConfig = {
-          id: "",
-          name: p,
-          group: "",
-          kind: "serial",
-          host: "",
-          port: 22,
-          username: "",
-          auth: { type: "agent" },
-          terminal: "xterm-256color",
-          keepaliveInterval: get().settings.keepaliveInterval,
-          notes: "",
-          serialPort: p,
-          baudRate: 115200,
-          dataBits: 8,
-          parity: "none",
-          stopBits: 1,
-        };
-        await api.saveHost(host);
-      }
-      await get().refreshHosts();
-    } else {
-      set({ seenPorts: ports });
-    }
-  },
 
+    ports
+      .filter((port) => !seenPorts.includes(port))
+      .forEach((port) => get().pushNotice(`已检测到串口 ${port}（波特率 115200）`));
+
+    // Detected devices are derived from the live USB state — never persisted.
+    const serialHosts: HostConfig[] = ports.map((port) => ({
+      ...emptyHost(),
+      id: `detected-serial:${port}`,
+      name: port,
+      group: "",
+      kind: "serial",
+      serialPort: port,
+      baudRate: 115200,
+      keepaliveInterval: get().settings.keepaliveInterval,
+    }));
+    const adbHosts = detectedHosts.filter((h) => h.kind === "adb");
+    set({ seenPorts: ports, detectedHosts: [...serialHosts, ...adbHosts] });
+  },
   clearNotices: () => set({ notices: [] }),
 
   ask: (req) =>

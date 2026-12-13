@@ -31,6 +31,7 @@ export function HostsPanel() {
     removeHost,
     testHost,
     reloadHosts,
+    detectedHosts,
     moveHostToGroup,
     settings,
     openSettings,
@@ -112,6 +113,8 @@ export function HostsPanel() {
     };
   }, [moveHostToGroup]);
 
+  /** Auto-detected devices are ephemeral: no drag, no edit, no delete. */
+  const isDetected = (h: HostConfig) => h.id.startsWith("detected-");
   const connectedHostIds = new Set(sessions.map((s) => s.hostId));
   const canConnect = !!settings.dataDir;
 
@@ -122,7 +125,7 @@ export function HostsPanel() {
   const ungroupedSerial: HostConfig[] = [];
   const ungroupedAdb: HostConfig[] = [];
 
-  for (const h of hosts) {
+  for (const h of [...hosts, ...detectedHosts]) {
     if (h.group.trim()) {
       const list = customGroups.get(h.group) ?? [];
       list.push(h);
@@ -179,9 +182,11 @@ export function HostsPanel() {
       className={`tree-host ${ghost?.id === h.id ? "dragging" : ""}`}
       key={h.id}
       style={{ paddingLeft: 8 + depth * 14 }}
-      title={`${h.name}\n${endpointOf(h)}${h.username ? `\n${h.username}` : ""}`}
+      title={`${h.name}\n${endpointOf(h)}${h.username ? `\n${h.username}` : ""}${
+        isDetected(h) ? "\n（自动检测，未保存）" : ""
+      }`}
       onMouseDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || isDetected(h)) return;
         dragRef.current = { id: h.id, startX: e.clientX, startY: e.clientY, moved: false };
       }}
       onMouseMove={(e) => {
@@ -207,6 +212,7 @@ export function HostsPanel() {
         className="host-kind"
       />
       <span className="tree-host-name">{h.name}</span>
+      {isDetected(h) && <span className="host-auto">自动</span>}
     </div>
   );
 
@@ -351,20 +357,24 @@ export function HostsPanel() {
           >
             连接
           </div>
-          <div className="ctx-item" onMouseDown={pick(() => openHostDialog(menu.host))}>
-            编辑
-          </div>
-          <div
-            className="ctx-item"
-            onMouseDown={pick(() => {
-              const host = menu.host;
-              void themedConfirm("删除主机", `确定删除「${host.name}」？`).then((ok) => {
-                if (ok) void removeHost(host.id);
-              });
-            })}
-          >
-            删除
-          </div>
+          {!isDetected(menu.host) && (
+            <>
+              <div className="ctx-item" onMouseDown={pick(() => openHostDialog(menu.host))}>
+                编辑
+              </div>
+              <div
+                className="ctx-item"
+                onMouseDown={pick(() => {
+                  const host = menu.host;
+                  void themedConfirm("删除主机", `确定删除「${host.name}」？`).then((ok) => {
+                    if (ok) void removeHost(host.id);
+                  });
+                })}
+              >
+                删除
+              </div>
+            </>
+          )}
           <div className="ctx-sep" />
           <div
             className="ctx-item"

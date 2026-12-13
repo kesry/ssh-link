@@ -3305,3 +3305,15 @@ body.resizing .splitter::after {
   margin-left: auto;
   flex: none;
 }
+
+/* ---------- Auto-detected (ephemeral) device badge ---------- */
+.host-auto {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 15px;
+  flex: none;
+}
