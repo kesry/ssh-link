@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { onAdbDevices, onSessionExit, onSessionStatus, onSessionCwd } from "./api";
+import { onAdbDevices, onSessionExit, onSessionStatus, onSessionCwd, onUsbChanged } from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { HostsPanel } from "./components/HostsPanel";
@@ -67,6 +67,27 @@ export default function App() {
     const t = setInterval(() => void scanSerialPorts(), 4000);
     return () => clearInterval(t);
   }, [scanSerialPorts, scanAdbDevices]);
+
+  // USB hot-plug: rescan serial ports and ADB devices right away (debounced).
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    let timer: number | null = null;
+    void onUsbChanged(() => {
+      if (disposed) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const st = useStore.getState();
+        void st.scanSerialPorts();
+        void st.scanAdbDevices();
+      }, 400);
+    }).then((fn) => (disposed ? fn() : (unlisten = fn)));
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+      unlisten?.();
+    };
+  }, []);
 
   // ADB device table pushed by the core watcher.
   useEffect(() => {

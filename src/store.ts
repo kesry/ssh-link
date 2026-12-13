@@ -172,6 +172,10 @@ interface AppState {
   moveHostToGroup: (hostId: string, group: string) => Promise<void>;
   createGroup: (name: string) => Promise<void>;
   scanSerialPorts: () => Promise<void>;
+  /** Append a timestamped notification (shown in the bell dropdown). */
+  pushNotice: (text: string) => void;
+  /** Reload hosts from disk and rescan serial + ADB devices. */
+  reloadHosts: () => Promise<void>;
   /** Detect adb devices once (used on startup). */
   scanAdbDevices: () => Promise<void>;
   /** Apply a pushed device list from the backend watcher. */
@@ -873,10 +877,11 @@ export const useStore = create<AppState>()((set, get) => ({
     );
     if (fresh.length === 0) return;
 
-    const notices = fresh.map(
-      (d) => `检测到新 ADB 设备：${d.model ? `${d.model} (${d.serial})` : d.serial}`,
+    fresh.forEach((d) =>
+      get().pushNotice(
+        `已检测到 ADB 设备 ${d.model ? `${d.model}（${d.serial}）` : d.serial}，状态 ${d.state}`,
+      ),
     );
-    set({ notices: [...get().notices, ...notices] });
 
     for (const d of fresh) {
       const host: HostConfig = {
@@ -896,6 +901,21 @@ export const useStore = create<AppState>()((set, get) => ({
     await get().refreshHosts();
   },
 
+  pushNotice: (text) => {
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, "0");
+    const mm = String(now.getMinutes()).padStart(2, "0");
+    const ss = String(now.getSeconds()).padStart(2, "0");
+    set({ notices: [`[${hh}:${mm}:${ss}] ${text}`, ...get().notices].slice(0, 50) });
+  },
+
+  reloadHosts: async () => {
+    await get().refreshHosts();
+    await get().scanSerialPorts();
+    await get().scanAdbDevices();
+    get().pushNotice("已重新加载主机、串口与 ADB 设备");
+  },
+
   scanSerialPorts: async () => {
     // Never touch the hosts file while the master password is still locked.
     if (get().lock) return;
@@ -903,8 +923,9 @@ export const useStore = create<AppState>()((set, get) => ({
     const ports = await api.listSerialPorts().catch(() => [] as string[]);
     const fresh = ports.filter((p) => !seenPorts.includes(p));
     if (fresh.length > 0) {
-      const notices = fresh.map((p) => `检测到新串口：${p}`);
-      set({ seenPorts: ports, notices: [...get().notices, ...notices] });
+      // New serial profiles default to 115200 8N1 — report it in the notice.
+      fresh.forEach((p) => get().pushNotice(`已检测到串口 ${p}（波特率 115200）`));
+      set({ seenPorts: ports });
       // Auto-add discovered serial ports to the 串口 group (kind=serial, no group).
       for (const p of fresh) {
         if (hosts.some((h) => h.serialPort === p)) continue;

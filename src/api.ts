@@ -102,3 +102,8 @@ export function onSessionCwd(cb: (id: string, cwd: string) => void): Promise<Unl
 export function onAdbDevices(cb: (devices: AdbDevice[]) => void): Promise<UnlistenFn> {
   return listen<AdbDevice[]>("adb:devices", (e) => cb(e.payload ?? []));
 }
+
+/** Fires when a USB / device change is detected (serial adapter, phone, …). */
+export function onUsbChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen("usb:changed", () => cb());
+}

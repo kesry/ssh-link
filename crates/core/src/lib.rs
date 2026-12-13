@@ -9,6 +9,7 @@ pub mod session;
 pub mod settings;
 pub mod ssh;
 pub mod store;
+pub mod usbwatch;
 
 pub use adb::AdbDevice;
 pub use guard::{analyze_command, redact, CommandRisk, Risk};

@@ -137,6 +137,16 @@ pub fn list_devices() -> Vec<AdbDevice> {
         .unwrap_or_default()
 }
 
+/// Device list queried without ever starting the adb server.
+///
+/// Used by the USB fingerprint loop: it must stay side-effect free, otherwise a
+/// missing adb server would be spawned on every poll.
+pub fn list_devices_quiet() -> Vec<AdbDevice> {
+    host_request("host:devices-l")
+        .map(|text| parse_devices(&text))
+        .unwrap_or_default()
+}
+
 /// Long-lived device watcher.
 ///
 /// Uses `host:track-devices` so the adb server pushes a new table on every

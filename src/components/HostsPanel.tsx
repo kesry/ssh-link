@@ -30,6 +30,7 @@ export function HostsPanel() {
     openHostDialog,
     removeHost,
     testHost,
+    reloadHosts,
     moveHostToGroup,
     settings,
     openSettings,
@@ -213,6 +214,13 @@ export function HostsPanel() {
     <div className="hosts-panel">
       <div className="panel-head">
         <span className="panel-title"><Icon name="server" size={13} /> 主机</span>
+        <button
+          className="icon-btn"
+          title="重新加载主机、串口与 ADB 设备"
+          onClick={() => void reloadHosts()}
+        >
+          <Icon name="refresh" size={13} />
+        </button>
         <button
           className="icon-btn"
           title={canConnect ? "新建连接" : "请先设置数据保存位置"}

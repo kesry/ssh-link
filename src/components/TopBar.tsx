@@ -62,24 +62,32 @@ export function TopBar() {
           <button
             className="win-btn"
             title="通知"
-            onClick={() => {
-              setOpen(!open);
-              if (!open && notices.length > 0) clearNotices();
-            }}
+            onClick={() => setOpen(!open)}
           >
             <Icon name="bell" size={14} />
             {notices.length > 0 && <span className="notice-dot" />}
           </button>
-          {open && notices.length === 0 && (
-            <div className="ctx-menu notice-menu" data-menu="notices">暂无通知</div>
-          )}
-          {open && notices.length > 0 && (
+          {open && (
             <div className="ctx-menu notice-menu" data-menu="notices">
-              {notices.map((n, i) => (
-                <div className="ctx-item" key={i}>
-                  {n}
-                </div>
-              ))}
+              <div className="notice-head">
+                <span>通知{notices.length > 0 ? `（${notices.length}）` : ""}</span>
+                <button
+                  className="cmd-pop-link"
+                  disabled={notices.length === 0}
+                  onClick={() => clearNotices()}
+                >
+                  清空
+                </button>
+              </div>
+              {notices.length === 0 ? (
+                <div className="notice-empty">暂无通知</div>
+              ) : (
+                notices.map((n, i) => (
+                  <div className="notice-item" key={i}>
+                    {n}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>

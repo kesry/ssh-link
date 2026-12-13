@@ -68,6 +68,16 @@ pub fn run() {
                 }
             });
 
+            // USB hot-plug bridge: fires when a serial adapter or Android device
+            // is attached/removed so the UI can rescan immediately.
+            let usb_handle = app.app_handle().clone();
+            let mut usb_rx = ssh_link_core::usbwatch::watch_usb();
+            tauri::async_runtime::spawn(async move {
+                while usb_rx.recv().await.is_some() {
+                    let _ = usb_handle.emit("usb:changed", ());
+                }
+            });
+
             // ADB device bridge: the core watches the adb server socket and only
             // pushes when the device table changes (no polling, no console).
             let adb_handle = app.app_handle().clone();
