@@ -1,8 +1,7 @@
-import { useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
-import { useExclusiveMenu } from "../useExclusiveMenu";
+import { useAnchoredPopover } from "../useAnchoredPopover";
 
 export function TopBar() {
   const win = getCurrentWindow();
@@ -12,8 +11,7 @@ export function TopBar() {
   const notices = useStore((s) => s.notices);
   const clearNotices = useStore((s) => s.clearNotices);
   const openRecordingPlayer = useStore((s) => s.openRecordingPlayer);
-  const [open, setOpen] = useExclusiveMenu("notices");
-  const ref = useRef<HTMLDivElement>(null);
+  const noticesPop = useAnchoredPopover<HTMLButtonElement>();
 
   return (
     <header className="topbar" data-tauri-drag-region>
@@ -58,17 +56,22 @@ export function TopBar() {
         <button className="win-btn" title="切换主题" onClick={toggleTheme}>
           <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
         </button>
-        <div className="notice-wrap" data-menu="notices" ref={ref}>
+        <div className="notice-wrap">
           <button
+            ref={noticesPop.anchorRef}
             className="win-btn"
             title="通知"
-            onClick={() => setOpen(!open)}
+            onClick={noticesPop.toggle}
           >
             <Icon name="bell" size={14} />
             {notices.length > 0 && <span className="notice-dot" />}
           </button>
-          {open && (
-            <div className="ctx-menu notice-menu" data-menu="notices">
+          {noticesPop.open && (
+            <div
+              ref={noticesPop.panelRef}
+              className="ctx-menu notice-menu"
+              style={{ top: noticesPop.pos.top, right: noticesPop.pos.right }}
+            >
               <div className="notice-head">
                 <span>通知{notices.length > 0 ? `（${notices.length}）` : ""}</span>
                 <button

@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { formatBytes, formatRate, formatUptime } from "../format";
 import { Dropdown } from "./Dropdown";
 import { Icon, type IconName } from "./Icon";
-import { useExclusiveMenu } from "../useExclusiveMenu";
+import { useAnchoredPopover } from "../useAnchoredPopover";
 import type { LsblkRow, Metrics } from "../types";
 
 function Gauge({ percent, color }: { percent: number; color: string }) {
@@ -127,8 +127,7 @@ export function SystemPanel() {
   const m = useStore((s) => s.metrics);
   const [netIface, setNetIface] = useState("");
   const [overrides, setOverrides] = useState<Record<string, boolean>>(() => readPartOverrides());
-  const [partsOpen, setPartsOpen] = useExclusiveMenu("sys-parts");
-  const [partsPos, setPartsPos] = useState<{ top: number; right: number } | null>(null);
+  const partsPop = useAnchoredPopover<HTMLButtonElement>();
 
   // Fall back to "全部" when the selected interface disappears.
   useEffect(() => {
@@ -272,32 +271,20 @@ export function SystemPanel() {
         }
         actions={
           allRows.length > 0 ? (
-            <span className="card-action-wrap" data-menu="sys-parts">
+            <span className="card-action-wrap">
               <button
+                ref={partsPop.anchorRef}
                 className="card-action"
                 title="分区显示/隐藏"
-                onClick={(e) => {
-                  if (partsOpen) {
-                    setPartsOpen(false);
-                    return;
-                  }
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setPartsPos({
-                    top: r.bottom + 4,
-                    right: Math.max(8, window.innerWidth - r.right),
-                  });
-                  setPartsOpen(true);
-                }}
+                onClick={partsPop.toggle}
               >
                 <Icon name="more" size={12} />
               </button>
-              {partsOpen && (
+              {partsPop.open && (
                 <div
+                  ref={partsPop.panelRef}
                   className="ctx-menu parts-menu"
-                  style={{
-                    top: partsPos?.top ?? 0,
-                    right: partsPos?.right ?? 0,
-                  }}
+                  style={{ top: partsPop.pos.top, right: partsPop.pos.right }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="parts-menu-head">分区显示</div>

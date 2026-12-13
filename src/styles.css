@@ -167,14 +167,6 @@ button {
   box-shadow: 0 0 5px var(--danger);
 }
 
-.notice-menu {
-  position: absolute;
-  top: 34px;
-  right: 0;
-  min-width: 220px;
-  max-width: 320px;
-}
-
 .about-panel {
   display: flex;
   flex-direction: column;
@@ -3262,11 +3254,8 @@ body.resizing .splitter::after {
 
 /* ---------- Notification dropdown ---------- */
 .notice-menu {
-  /* Anchor under the bell, growing leftwards so it never leaves the window. */
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  left: auto;
+  /* Coordinates come from useAnchoredPopover (viewport space). */
+  position: fixed;
   min-width: 260px;
   max-width: 360px;
   max-height: 320px;
