@@ -25,7 +25,10 @@ export interface GuardOutcome {
 /** Screen a batch of commands, showing at most one dialog per problem. */
 export async function guardCommands(cmds: string[]): Promise<GuardOutcome> {
   const list = cmds.filter((c) => c.trim() !== "");
-  if (list.length === 0) return { proceed: false, cancelled: false };
+  // Nothing to screen → nothing to block. Returning "cancelled" here made the
+  // batch sender refuse to send after the first click (all lines were already
+  // approved, so the pending list was empty).
+  if (list.length === 0) return { proceed: true, cancelled: false };
 
   let needsConfirm: { cmd: string; reason: string } | null = null;
 

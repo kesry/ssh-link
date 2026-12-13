@@ -208,8 +208,13 @@ export function SendPanel() {
       return;
     }
     // Screen only the commands we have not already approved in this page.
+    const pending = lines.filter((l) => !approvedRef.current.has(l));
+    if (pending.length === 0) {
+      // Everything was approved already: send without re-asking.
+      startSending();
+      return;
+    }
     void (async () => {
-      const pending = lines.filter((l) => !approvedRef.current.has(l));
       const outcome = await guardCommands(pending);
       if (!outcome.proceed) return;
       pending.forEach((l) => approvedRef.current.add(l));
