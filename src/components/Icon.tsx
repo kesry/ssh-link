@@ -39,7 +39,8 @@ export type IconName =
   | "upload"
   | "lock"
   | "chevron-down"
-  | "chevron-right";
+  | "chevron-right"
+  | "tunnel";
 
 const PATHS: Record<IconName, string> = {
   bolt: "M13 2 4.5 13.5h6L11 22l8.5-11.5h-6L13 2z",
@@ -91,6 +92,8 @@ const PATHS: Record<IconName, string> = {
     "M12 2a4 4 0 0 1 4 4v2h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h1V6a4 4 0 0 1 4-4zm0 2a2 2 0 0 0-2 2v2h4V6a2 2 0 0 0-2-2zm0 9a2 2 0 0 0-1 3.7V19h2v-2.3A2 2 0 0 0 12 13z",
   "chevron-down": "M12 15.5 5 8.5 6.4 7.1 12 12.7 17.6 7.1 19 8.5z",
   "chevron-right": "M8.5 5 15.5 12 8.5 19 7.1 17.6 12.7 12 7.1 6.4z",
+  tunnel:
+    "M4 9h5v2H4a2 2 0 0 0 0 4h5v2H4a4 4 0 0 1 0-8zm11 0h5a4 4 0 0 1 0 8h-5v-2h5a2 2 0 0 0 0-4h-5V9zm-6 2h6v2H9v-2z",
 };
 
 export function Icon({

@@ -9,6 +9,7 @@ import { TabBar } from "./components/TabBar";
 import { TerminalView } from "./components/TerminalView";
 import { AppModal } from "./components/AppModal";
 import { RecordingPlayer } from "./components/RecordingPlayer";
+import { TunnelDialog } from "./components/TunnelDialog";
 import { LockScreen } from "./components/LockScreen";
 import { Icon } from "./components/Icon";
 import { CommandBar } from "./components/CommandBar";
@@ -53,7 +54,14 @@ export default function App() {
     scanAdbDevices,
     lock,
     recordingPlayerOpen,
+    tunnelSessionId,
+    closeTunnel,
   } = store;
+
+  /** Session whose tunnel dialog is open (undefined once it is gone). */
+  const tunnelSession = tunnelSessionId
+    ? sessions.find((x) => x.id === tunnelSessionId)
+    : undefined;
 
   useEffect(() => {
     void init();
@@ -284,6 +292,7 @@ export default function App() {
       )}
       {settingsOpen && <SettingsDialog />}
       {recordingPlayerOpen && <RecordingPlayer />}
+      {tunnelSession && <TunnelDialog session={tunnelSession} onClose={closeTunnel} />}
       <AppModal />
       {lock && <LockScreen />}
     </div>

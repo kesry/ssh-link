@@ -134,6 +134,25 @@ export interface AdbDevice {
   model: string;
 }
 
+/** SSH tunnel direction. */
+export type TunnelKind = "local" | "dynamic";
+
+/** What to start. */
+export interface TunnelSpec {
+  kind: TunnelKind;
+  listenHost: string;
+  listenPort: number;
+  targetHost: string;
+  targetPort: number;
+}
+
+/** A running tunnel. */
+export interface TunnelInfo extends TunnelSpec {
+  id: string;
+  sessionId: string;
+  activeConnections: number;
+}
+
 export interface Settings {
   dataDir: string | null;
   theme: string;

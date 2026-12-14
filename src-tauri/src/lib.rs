@@ -41,6 +41,7 @@ pub fn run() {
             app.manage(store);
             app.manage(manager);
             app.manage(mcp::McpServer::default());
+            app.manage(ssh_link_core::TunnelManager::default());
 
             // Bridge core session events to the webview.
             let handle = app.app_handle().clone();
@@ -135,6 +136,9 @@ pub fn run() {
             commands::mcp_start,
             commands::mcp_stop,
             commands::mcp_revoke,
+            commands::tunnel_list,
+            commands::tunnel_start,
+            commands::tunnel_stop,
             commands::mcp_authorize,
             commands::password_state,
             commands::set_password,

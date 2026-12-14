@@ -189,6 +189,14 @@ impl SessionManager {
     }
 
     /// Resize a session's PTY. Returns `false` when the session is gone.
+    /// SSH handle of a live session, once the handshake has completed.
+    /// Used by the tunnelling feature to open forwarding channels.
+    pub fn ssh_handle(&self, id: &str) -> Option<crate::ssh::SharedHandle> {
+        let guard = self.lock();
+        let entry = guard.get(id)?;
+        entry.handle.get().cloned()
+    }
+
     pub fn resize(&self, id: &str, cols: u32, rows: u32) -> bool {
         match self.lock().get(id) {
             Some(entry) => entry.resize_tx.try_send((cols, rows)).is_ok(),

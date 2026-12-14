@@ -166,7 +166,13 @@ pub fn session_resize(
 }
 
 #[tauri::command]
-pub fn session_close(manager: State<'_, SessionManager>, id: String) {
+pub async fn session_close(
+    manager: State<'_, SessionManager>,
+    tunnels: State<'_, ssh_link_core::TunnelManager>,
+    id: String,
+) {
+    // Tear down the session's tunnels so their ports are released.
+    tunnels.stop_session(&id).await;
     manager.close(&id);
 }
 
@@ -500,4 +506,38 @@ pub fn mcp_revoke(
     view.mcp_token_hash = String::new();
     store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
+}
+
+// --- SSH 隧道 (port forwarding) --------------------------------------------
+
+/// Running tunnels, optionally limited to one session.
+#[tauri::command]
+pub async fn tunnel_list(
+    tunnels: State<'_, ssh_link_core::TunnelManager>,
+    session_id: Option<String>,
+) -> Result<Vec<ssh_link_core::TunnelInfo>, String> {
+    Ok(tunnels.list(session_id.as_deref()).await)
+}
+
+/// Start a tunnel over an authenticated SSH session.
+#[tauri::command]
+pub async fn tunnel_start(
+    manager: State<'_, SessionManager>,
+    tunnels: State<'_, ssh_link_core::TunnelManager>,
+    session_id: String,
+    spec: ssh_link_core::TunnelSpec,
+) -> Result<ssh_link_core::TunnelInfo, String> {
+    let handle = manager
+        .ssh_handle(&session_id)
+        .ok_or_else(|| "会话尚未就绪，请等待连接完成".to_string())?;
+    tunnels.start(&session_id, handle, spec).await
+}
+
+/// Stop one tunnel.
+#[tauri::command]
+pub async fn tunnel_stop(
+    tunnels: State<'_, ssh_link_core::TunnelManager>,
+    id: String,
+) -> Result<bool, String> {
+    Ok(tunnels.stop(&id).await)
 }

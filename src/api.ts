@@ -11,6 +11,8 @@ import type {
   SessionInfo,
   SessionStatus,
   Settings,
+  TunnelInfo,
+  TunnelSpec,
 } from "./types";
 
 export interface PasswordState {
@@ -67,6 +69,11 @@ export const api = {
   mcpStart: (enabled?: boolean) => invoke<McpStatus>("mcp_start", { enabled }),
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
   mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),
+
+  tunnelList: (sessionId?: string) => invoke<TunnelInfo[]>("tunnel_list", { sessionId }),
+  tunnelStart: (sessionId: string, spec: TunnelSpec) =>
+    invoke<TunnelInfo>("tunnel_start", { sessionId, spec }),
+  tunnelStop: (id: string) => invoke<boolean>("tunnel_stop", { id }),
 
   passwordState: () => invoke<PasswordState>("password_state"),
   setPassword: (password: string) => invoke<void>("set_password", { password }),

@@ -9,6 +9,7 @@ pub mod session;
 pub mod settings;
 pub mod ssh;
 pub mod store;
+pub mod tunnel;
 pub mod usbwatch;
 
 pub use adb::AdbDevice;
@@ -20,3 +21,4 @@ pub use models::{
 pub use session::{SessionEvent, SessionManager, SessionTask};
 pub use settings::{Settings, SettingsView};
 pub use store::{Store, StoreError};
+pub use tunnel::{TunnelInfo, TunnelKind, TunnelManager, TunnelSpec};

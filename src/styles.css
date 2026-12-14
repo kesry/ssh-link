@@ -535,6 +535,34 @@ body.resizing .splitter::after {
   box-shadow: 0 0 6px var(--green);
 }
 
+/* Breathing dot: a session is being established / in use. */
+.host-dot.connecting {
+  background: var(--accent);
+  animation: host-dot-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes host-dot-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    box-shadow: 0 0 0 0 var(--accent);
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    box-shadow: 0 0 7px 2px var(--accent);
+    transform: scale(1.15);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-dot.connecting {
+    animation: none;
+    opacity: 1;
+    box-shadow: 0 0 6px var(--accent);
+  }
+}
+
 .host-item-main {
   flex: 1;
   min-width: 0;
@@ -3410,4 +3438,127 @@ body.resizing .splitter::after {
   color: var(--text);
   font-family: monospace;
   font-size: 11.5px;
+}
+
+/* ---------- SSH tunnel dialog ---------- */
+.tunnel-dialog {
+  width: 620px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(640px, calc(100vh - 48px));
+}
+
+.tunnel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.tunnel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tunnel-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tunnel-section-head span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tunnel-section-head svg {
+  color: var(--accent);
+}
+
+.tunnel-empty {
+  padding: 14px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.tunnel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tunnel-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.tunnel-kind {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tunnel-kind.dynamic {
+  border-color: var(--green);
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.tunnel-route {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tunnel-conns {
+  flex: none;
+  min-width: 22px;
+  text-align: right;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.tunnel-stop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.tunnel-stop:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.mono {
+  font-family: monospace;
 }

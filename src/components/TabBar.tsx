@@ -62,6 +62,14 @@ export function TabBar({
           </span>
           <button
             className="icon-btn tab-tool"
+            title="SSH 隧道（端口转发）"
+            disabled={!activeSession || activeSession.status !== "connected"}
+            onClick={() => activeId && useStore.getState().openTunnel(activeId)}
+          >
+            <Icon name="tunnel" size={13} />
+          </button>
+          <button
+            className="icon-btn tab-tool"
             title="断开连接"
             disabled={disconnected}
             onClick={() => activeId && void useStore.getState().disconnectSession(activeId)}

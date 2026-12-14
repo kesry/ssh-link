@@ -211,6 +211,11 @@ interface AppState {
   activeMenu: string | null;
   setActiveMenu: (id: string | null) => void;
 
+  /** 已打开隧道窗口的会话 id（null 表示关闭）。 */
+  tunnelSessionId: string | null;
+  openTunnel: (sessionId: string) => void;
+  closeTunnel: () => void;
+
   /** 终端内搜索框是否打开。 */
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
@@ -379,6 +384,7 @@ export const useStore = create<AppState>()((set, get) => ({
   lock: null,
   recordingPlayerOpen: false,
   searchOpen: false,
+  tunnelSessionId: null,
   activeMenu: null,
 
   init: async () => {
@@ -428,6 +434,9 @@ export const useStore = create<AppState>()((set, get) => ({
   setActiveMenu: (id) => set({ activeMenu: id }),
 
   setSearchOpen: (open) => set({ searchOpen: open }),
+
+  openTunnel: (sessionId) => set({ tunnelSessionId: sessionId }),
+  closeTunnel: () => set({ tunnelSessionId: null }),
 
   openRecordingPlayer: () => set({ recordingPlayerOpen: true }),
   closeRecordingPlayer: () => set({ recordingPlayerOpen: false }),
