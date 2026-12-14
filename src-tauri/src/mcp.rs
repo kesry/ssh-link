@@ -281,9 +281,8 @@ fn check_authorized(app: &tauri::AppHandle, presented: Option<&str>) -> Result<(
     if view.mcp_authorized_until <= now_ms() {
         return Err("访问令牌已过期：请在「设置 → AI 助手」中重新申请".to_string());
     }
-    let presented = presented.ok_or_else(|| {
-        "缺少访问令牌：请在请求头中携带 " + BT + "".to_string()
-    })?;
+    let presented =
+        presented.ok_or_else(|| "缺少访问令牌：请在请求头中携带 " + BT + "".to_string())?;
     if ssh_link_core::crypto::token_hash(presented) != view.mcp_token_hash {
         return Err("访问令牌无效".to_string());
     }

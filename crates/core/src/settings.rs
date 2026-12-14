@@ -77,6 +77,9 @@ pub struct SettingsView {
     pub mcp_port: u16,
     #[serde(default)]
     pub mcp_authorized_until: i64,
+    /// SHA-256 of the current MCP access token (never sent as plaintext).
+    #[serde(default)]
+    pub mcp_token_hash: String,
     #[serde(default = "default_ai_guard")]
     pub ai_guard: bool,
 }
