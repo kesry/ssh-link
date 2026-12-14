@@ -170,10 +170,11 @@ pub async fn session_close(
     manager: State<'_, SessionManager>,
     tunnels: State<'_, ssh_link_core::TunnelManager>,
     id: String,
-) {
+) -> Result<(), String> {
     // Tear down the session's tunnels so their ports are released.
     tunnels.stop_session(&id).await;
     manager.close(&id);
+    Ok(())
 }
 
 #[tauri::command]

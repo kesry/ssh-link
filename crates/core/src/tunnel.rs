@@ -225,7 +225,9 @@ async fn open_channel(
 
 /// Pump bytes both ways until either side closes.
 async fn pump(tcp: &mut TcpStream, channel: &mut ForwardStream) -> std::io::Result<()> {
-    tokio::io::copy_bidirectional(tcp, channel).await.map(|_| ())
+    tokio::io::copy_bidirectional(tcp, channel)
+        .await
+        .map(|_| ())
 }
 
 /// Local forwarding: dial the fixed target through the SSH session.
@@ -239,7 +241,9 @@ async fn forward_local(
         .peer_addr()
         .unwrap_or_else(|_| "127.0.0.1:0".parse().expect("valid addr"));
     let mut channel = open_channel(&handle, &target_host, target_port, origin).await?;
-    pump(&mut inbound, &mut channel).await.map_err(|e| e.to_string())
+    pump(&mut inbound, &mut channel)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Dynamic forwarding: minimal SOCKS5 (CONNECT, no auth).
@@ -286,19 +290,31 @@ async fn forward_dynamic(handle: SharedHandle, mut inbound: TcpStream) -> Result
     let host = match req[3] {
         1 => {
             let mut buf = [0u8; 4];
-            inbound.read_exact(&mut buf).await.map_err(|e| e.to_string())?;
+            inbound
+                .read_exact(&mut buf)
+                .await
+                .map_err(|e| e.to_string())?;
             std::net::Ipv4Addr::from(buf).to_string()
         }
         3 => {
             let mut len = [0u8; 1];
-            inbound.read_exact(&mut len).await.map_err(|e| e.to_string())?;
+            inbound
+                .read_exact(&mut len)
+                .await
+                .map_err(|e| e.to_string())?;
             let mut name = vec![0u8; len[0] as usize];
-            inbound.read_exact(&mut name).await.map_err(|e| e.to_string())?;
+            inbound
+                .read_exact(&mut name)
+                .await
+                .map_err(|e| e.to_string())?;
             String::from_utf8_lossy(&name).to_string()
         }
         4 => {
             let mut buf = [0u8; 16];
-            inbound.read_exact(&mut buf).await.map_err(|e| e.to_string())?;
+            inbound
+                .read_exact(&mut buf)
+                .await
+                .map_err(|e| e.to_string())?;
             std::net::Ipv6Addr::from(buf).to_string()
         }
         _ => {
@@ -320,7 +336,9 @@ async fn forward_dynamic(handle: SharedHandle, mut inbound: TcpStream) -> Result
                 .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
                 .await
                 .map_err(|e| e.to_string())?;
-            pump(&mut inbound, &mut channel).await.map_err(|e| e.to_string())
+            pump(&mut inbound, &mut channel)
+                .await
+                .map_err(|e| e.to_string())
         }
         Err(e) => {
             // General failure.
