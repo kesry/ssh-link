@@ -63,8 +63,9 @@ export const api = {
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
   mcpAuthorize: (minutes: number, port?: number) =>
     invoke<McpStatus>("mcp_authorize", { minutes, port }),
-  mcpStart: () => invoke<McpStatus>("mcp_start"),
+  mcpStart: (enabled?: boolean) => invoke<McpStatus>("mcp_start", { enabled }),
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
+  mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),
 
   passwordState: () => invoke<PasswordState>("password_state"),
   setPassword: (password: string) => invoke<void>("set_password", { password }),

@@ -220,16 +220,57 @@ export function SettingsDialog() {
                   </small>
                 </div>
 
-                <label className="field narrow">
-                  <span>终端字号</span>
-                  <input
-                    type="number"
-                    min={9}
-                    max={28}
-                    value={form.fontSize}
-                    onChange={(e) => set("fontSize", Number(e.target.value) || 13)}
-                  />
-                </label>
+                <div className="field">
+                  <span>终端排版</span>
+                  <div className="field-inline wrap">
+                    <label className="inline-field">
+                      <span>字号</span>
+                      <input
+                        className="text-input narrow"
+                        type="number"
+                        min={9}
+                        max={28}
+                        value={form.fontSize}
+                        onChange={(e) => set("fontSize", Number(e.target.value) || 13)}
+                      />
+                    </label>
+                    <label className="inline-field">
+                      <span>行高</span>
+                      <input
+                        className="text-input narrow"
+                        type="number"
+                        min={80}
+                        max={220}
+                        step={5}
+                        value={form.lineHeight}
+                        onChange={(e) => set("lineHeight", Number(e.target.value) || 100)}
+                      />
+                    </label>
+                    <label className="inline-field">
+                      <span>文字间距 (px)</span>
+                      <input
+                        className="text-input narrow"
+                        type="number"
+                        min={-2}
+                        max={10}
+                        value={form.letterSpacing}
+                        onChange={(e) => set("letterSpacing", Number(e.target.value) || 0)}
+                      />
+                    </label>
+                    <button
+                      className="btn ghost small"
+                      title="恢复默认排版"
+                      onClick={() =>
+                        setForm((f) => ({ ...f, fontSize: 13, lineHeight: 100, letterSpacing: 0 }))
+                      }
+                    >
+                      恢复默认
+                    </button>
+                  </div>
+                  <small className="field-hint">
+                    行高以 100 为基准（100 = 1.0 倍，120 = 1.2 倍）；间距可为负值让字符更紧凑。
+                  </small>
+                </div>
               </>
             )}
 

@@ -405,7 +405,7 @@ pub fn mcp_status(store: State<'_, Store>, server: State<'_, crate::mcp::McpServ
     mcp_snapshot(&store, &server)
 }
 
-/// Grant time-limited AI/MCP access and start the local server.
+/// Grant (extend) the time-limited access token. Does not toggle the server.
 #[tauri::command]
 pub fn mcp_authorize(
     app: tauri::AppHandle,
@@ -416,35 +416,39 @@ pub fn mcp_authorize(
 ) -> Result<McpStatus, String> {
     let mut view = store.settings_view();
     let minutes = minutes.clamp(1, 24 * 60);
-    view.mcp_enabled = true;
     if let Some(p) = port {
         view.mcp_port = p;
     }
     view.mcp_authorized_until = now_ms() + minutes * 60_000;
-    let saved = store.save_settings(view).map_err(|e| e.to_string())?;
-    server.start(app, saved.mcp_port)?;
+    store.save_settings(view).map_err(|e| e.to_string())?;
+    // Already switched on → pick the new port / restart right away.
+    if view.mcp_enabled {
+        server.stop();
+        server.start(app, view.mcp_port)?;
+    }
     Ok(mcp_snapshot(&store, &server))
 }
 
-/// Start the server using an existing unexpired authorization.
+/// Switch the MCP service on or off (independent of the access token).
 #[tauri::command]
 pub fn mcp_start(
     app: tauri::AppHandle,
     store: State<'_, Store>,
     server: State<'_, crate::mcp::McpServer>,
+    enabled: Option<bool>,
 ) -> Result<McpStatus, String> {
-    let view = store.settings_view();
-    if !view.mcp_enabled {
-        return Err("MCP 未启用，请先授权".to_string());
+    let mut view = store.settings_view();
+    view.mcp_enabled = enabled.unwrap_or(true);
+    if view.mcp_enabled {
+        server.start(app, view.mcp_port)?;
+    } else {
+        server.stop();
     }
-    if view.mcp_authorized_until <= now_ms() {
-        return Err("授权已过期，请重新授权".to_string());
-    }
-    server.start(app, view.mcp_port)?;
+    store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
 }
 
-/// Stop the server and revoke the authorization.
+/// Switch the service off. The access token is left alone.
 #[tauri::command]
 pub fn mcp_stop(
     store: State<'_, Store>,
@@ -453,7 +457,6 @@ pub fn mcp_stop(
     server.stop();
     let mut view = store.settings_view();
     view.mcp_enabled = false;
-    view.mcp_authorized_until = 0;
     store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
 }
@@ -464,4 +467,16 @@ pub fn mcp_stop(
 #[tauri::command]
 pub fn list_adb_devices() -> Vec<ssh_link_core::AdbDevice> {
     ssh_link_core::adb::list_devices()
+}
+
+/// Revoke the access token immediately (the service switch is left as is).
+#[tauri::command]
+pub fn mcp_revoke(
+    store: State<'_, Store>,
+    server: State<'_, crate::mcp::McpServer>,
+) -> Result<McpStatus, String> {
+    let mut view = store.settings_view();
+    view.mcp_authorized_until = 0;
+    store.save_settings(view).map_err(|e| e.to_string())?;
+    Ok(mcp_snapshot(&store, &server))
 }

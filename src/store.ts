@@ -339,6 +339,8 @@ export const useStore = create<AppState>()((set, get) => ({
     theme: savedTheme,
     fontFamily: "'JetBrains Mono', Menlo, Consolas, monospace",
     fontSize: 13,
+    lineHeight: 100,
+    letterSpacing: 0,
     keepaliveInterval: 30,
     mcpEnabled: false,
     mcpPort: 8642,

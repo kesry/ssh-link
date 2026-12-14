@@ -112,10 +112,23 @@ export function AiSettings() {
     }
   };
 
-  const stop = async () => {
+  /** Flip the service switch; the access token is untouched. */
+  const toggleService = async (on: boolean) => {
     setBusy(true);
     try {
-      setStatus(await api.mcpStop());
+      setStatus(on ? await api.mcpStart(true) : await api.mcpStart(false));
+    } catch (e) {
+      void themedAlert("MCP 服务", String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Drop the access token immediately. */
+  const revoke = async () => {
+    setBusy(true);
+    try {
+      setStatus(await api.mcpRevoke());
     } catch (e) {
       void themedAlert("MCP 授权", String(e));
     } finally {
@@ -136,9 +149,28 @@ export function AiSettings() {
     <div className="ai-settings">
       <Group id="mcp" title="MCP 服务器（供 AI 客户端调用）" icon="plug" defaultOpen>
       <p className="settings-hint">
-        开启后本机 AI 客户端可通过 MCP 使用已保存的设备。授权有有效期，到期自动失效；
-        所有命令都会经过危险命令拦截与敏感信息脱敏。
+        「服务开关」决定 MCP 服务是否运行；「授权」只决定访问令牌的有效时长，到期后 AI
+        客户端将被拒绝访问，需重新授权。所有命令都会经过危险命令拦截与敏感信息脱敏。
       </p>
+
+      <div className="field">
+        <span>MCP 服务</span>
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={Boolean(status?.enabled)}
+            onChange={(e) => void toggleService(e.target.checked)}
+          />
+          <span className="switch-hint">
+            {status?.enabled
+              ? status.running
+                ? "已开启，服务运行中"
+                : "已开启，等待启动"
+              : "已关闭，AI 客户端无法连接"}
+          </span>
+        </label>
+      </div>
 
       <div className="field">
         <span>监听端口</span>
@@ -173,7 +205,7 @@ export function AiSettings() {
       </div>
 
       <div className="field">
-        <span>授权时长</span>
+        <span>授权时长（设置访问令牌有效期）</span>
         <div className="field-inline wrap">
           {DURATIONS.map((d) => (
             <button
@@ -185,20 +217,20 @@ export function AiSettings() {
               授权 {d.label}
             </button>
           ))}
-          <button className="btn ghost small" disabled={busy || !status?.running} onClick={() => void stop()}>
-            停止服务
-          </button>
         </div>
       </div>
 
       <div className="field">
-        <span>当前状态</span>
+        <span>访问令牌</span>
         <div className="field-inline">
           <span className={`mcp-badge ${authorized ? "on" : "off"}`}>
             {authorized
-              ? `已授权，剩余 ${formatRemaining(status!.authorizedUntil)}`
-              : "未授权"}
+              ? `有效，剩余 ${formatRemaining(status!.authorizedUntil)}`
+              : "未授权或已过期"}
           </span>
+          <button className="btn ghost small" disabled={busy || !authorized} onClick={() => void revoke()}>
+            立即失效
+          </button>
         </div>
       </div>
 

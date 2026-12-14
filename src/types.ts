@@ -139,6 +139,10 @@ export interface Settings {
   theme: string;
   fontFamily: string;
   fontSize: number;
+  /** Terminal line height multiplier (100 = 1.0). */
+  lineHeight: number;
+  /** Terminal letter spacing in pixels. */
+  letterSpacing: number;
   keepaliveInterval: number;
   mcpEnabled: boolean;
   mcpPort: number;

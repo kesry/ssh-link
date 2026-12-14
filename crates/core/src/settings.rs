@@ -16,6 +16,12 @@ pub struct Settings {
     pub font_family: String,
     #[serde(default = "default_font_size")]
     pub font_size: u32,
+    /// Terminal line height multiplier (x100, e.g. 100 = 1.0).
+    #[serde(default = "default_line_height")]
+    pub line_height: u32,
+    /// Terminal letter spacing in pixels.
+    #[serde(default = "default_letter_spacing")]
+    pub letter_spacing: u32,
     #[serde(default = "default_keepalive")]
     pub keepalive_interval: u64,
     /// Base64-encoded 256-bit key used to encrypt the hosts file.
@@ -54,6 +60,12 @@ pub struct SettingsView {
     pub font_family: String,
     #[serde(default = "default_font_size")]
     pub font_size: u32,
+    /// Terminal line height multiplier (x100, e.g. 100 = 1.0).
+    #[serde(default = "default_line_height")]
+    pub line_height: u32,
+    /// Terminal letter spacing in pixels.
+    #[serde(default = "default_letter_spacing")]
+    pub letter_spacing: u32,
     #[serde(default = "default_keepalive")]
     pub keepalive_interval: u64,
     #[serde(default)]
@@ -73,6 +85,8 @@ impl Default for Settings {
             theme: default_theme(),
             font_family: default_font_family(),
             font_size: default_font_size(),
+            line_height: default_line_height(),
+            letter_spacing: default_letter_spacing(),
             keepalive_interval: default_keepalive(),
             encryption_key: None,
             password_salt: None,
@@ -92,6 +106,8 @@ impl Default for SettingsView {
             theme: default_theme(),
             font_family: default_font_family(),
             font_size: default_font_size(),
+            line_height: default_line_height(),
+            letter_spacing: default_letter_spacing(),
             keepalive_interval: default_keepalive(),
             mcp_enabled: false,
             mcp_port: default_mcp_port(),
@@ -123,6 +139,8 @@ impl Settings {
             theme: self.theme.clone(),
             font_family: self.font_family.clone(),
             font_size: self.font_size,
+            line_height: self.line_height,
+            letter_spacing: self.letter_spacing,
             keepalive_interval: self.keepalive_interval,
             mcp_enabled: self.mcp_enabled,
             mcp_port: self.mcp_port,
@@ -136,6 +154,8 @@ impl Settings {
         self.theme = view.theme.clone();
         self.font_family = view.font_family.clone();
         self.font_size = view.font_size;
+        self.line_height = view.line_height;
+        self.letter_spacing = view.letter_spacing;
         self.keepalive_interval = view.keepalive_interval;
         self.mcp_enabled = view.mcp_enabled;
         self.mcp_port = view.mcp_port;
@@ -154,6 +174,14 @@ fn default_font_family() -> String {
 
 fn default_font_size() -> u32 {
     13
+}
+
+fn default_line_height() -> u32 {
+    100
+}
+
+fn default_letter_spacing() -> u32 {
+    0
 }
 
 fn default_keepalive() -> u64 {

@@ -68,6 +68,15 @@ pub fn run() {
                 }
             });
 
+            // Restore the MCP service switch from the previous session.
+            if app.state::<Store>().settings_view().mcp_enabled {
+                let port = app.state::<Store>().settings_view().mcp_port;
+                let server = app.state::<mcp::McpServer>();
+                if let Err(e) = server.start(app.app_handle().clone(), port) {
+                    eprintln!("[mcp] autostart failed: {e}");
+                }
+            }
+
             // USB hot-plug bridge: fires when a serial adapter or Android device
             // is attached/removed so the UI can rescan immediately.
             let usb_handle = app.app_handle().clone();
@@ -125,6 +134,7 @@ pub fn run() {
             commands::mcp_status,
             commands::mcp_start,
             commands::mcp_stop,
+            commands::mcp_revoke,
             commands::mcp_authorize,
             commands::password_state,
             commands::set_password,

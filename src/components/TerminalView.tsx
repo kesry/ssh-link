@@ -221,6 +221,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
       cursorBlink: true,
       fontSize: settings.fontSize || 13,
       fontFamily: settings.fontFamily,
+      lineHeight: (settings.lineHeight || 100) / 100,
+      letterSpacing: settings.letterSpacing || 0,
       theme: theme === "dark" ? darkTheme : lightTheme,
       scrollback: 10000,
       convertEol: false,
@@ -386,7 +388,15 @@ export function TerminalView({ session }: { session: SessionInfo }) {
     term.options.theme = theme === "dark" ? darkTheme : lightTheme;
     term.options.fontSize = settings.fontSize || 13;
     term.options.fontFamily = settings.fontFamily;
-  }, [theme, settings.fontSize, settings.fontFamily]);
+    term.options.lineHeight = (settings.lineHeight || 100) / 100;
+    term.options.letterSpacing = settings.letterSpacing || 0;
+  }, [
+    theme,
+    settings.fontSize,
+    settings.fontFamily,
+    settings.lineHeight,
+    settings.letterSpacing,
+  ]);
 
   return (
     <div
