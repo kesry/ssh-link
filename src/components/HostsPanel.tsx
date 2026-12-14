@@ -4,6 +4,7 @@ import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { HostConfig } from "../types";
 import { Icon } from "./Icon";
 import { useExclusiveMenu } from "../useExclusiveMenu";
+import { hostDotState } from "../statusDot";
 
 interface MenuState {
   x: number;
@@ -26,6 +27,7 @@ export function HostsPanel() {
   const {
     hosts,
     sessions,
+    activeId,
     connectHost,
     openHostDialog,
     removeHost,
@@ -117,16 +119,6 @@ export function HostsPanel() {
   /** Auto-detected devices are ephemeral: no drag, no edit, no delete. */
   const isDetected = (h: HostConfig) => h.id.startsWith("detected-");
 
-  /**
-   * Visual state of a host's status dot:
-   * "on" = at least one live session, "connecting" = a session is dialing.
-   */
-  const hostDotState = (hostId: string): "" | "on" | "connecting" => {
-    const mine = sessions.filter((s) => s.hostId === hostId);
-    if (mine.some((s) => s.status === "connected")) return "on";
-    if (mine.some((s) => s.status === "connecting")) return "connecting";
-    return "";
-  };
   const canConnect = !!settings.dataDir;
 
   // Partition hosts into: custom groups, ungrouped (ssh+serial with no group),
@@ -216,7 +208,7 @@ export function HostsPanel() {
         setHostMenuOpen(true);
       }}
     >
-      <span className={`host-dot ${hostDotState(h.id)}`} />
+      <span className={`host-dot ${hostDotState(sessions, activeId, h.id)}`} />
       <Icon
         name={h.kind === "serial" ? "plug" : h.kind === "adb" ? "chip" : "server"}
         size={12}
