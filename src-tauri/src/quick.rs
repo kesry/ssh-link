@@ -293,9 +293,10 @@ mod tests {
 
     #[test]
     fn parses_app_url_with_query() {
-        let req =
-            parse_url("ssh-link://connect?host=bastion.internal&port=22&user=admin&password=p%40ss")
-                .unwrap();
+        let req = parse_url(
+            "ssh-link://connect?host=bastion.internal&port=22&user=admin&password=p%40ss",
+        )
+        .unwrap();
         assert_eq!(req.host, "bastion.internal");
         assert_eq!(req.username, "admin");
         assert_eq!(req.password.as_deref(), Some("p@ss"));
@@ -303,10 +304,19 @@ mod tests {
 
     #[test]
     fn parses_putty_flags() {
-        let args: Vec<String> = ["-ssh", "root@host1", "-P", "2200", "-pw", "x", "-title", "prod"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let args: Vec<String> = [
+            "-ssh",
+            "root@host1",
+            "-P",
+            "2200",
+            "-pw",
+            "x",
+            "-title",
+            "prod",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let req = parse_args(&args).unwrap();
         assert_eq!(req.host, "host1");
         assert_eq!(req.port, 2200);
