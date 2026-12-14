@@ -73,3 +73,34 @@ pub fn decrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>, String> {
         .decrypt(nonce, ciphertext)
         .map_err(|_| "decrypt failed (wrong key?)".to_string())
 }
+
+/// Generate a random, URL-safe access token (32 bytes of entropy).
+pub fn generate_token() -> Result<String, String> {
+    use base64::Engine;
+    let bytes = random_bytes(32)?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Hex-encoded SHA-256 of a token. Only the hash is ever persisted.
+pub fn token_hash(token: &str) -> String {
+    use ring::digest::{digest, SHA256};
+    digest(&SHA256, token.as_bytes())
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn tokens_are_unique_and_hash_is_stable() {
+        let a = generate_token().unwrap();
+        let b = generate_token().unwrap();
+        assert_ne!(a, b);
+        assert_eq!(token_hash(&a), token_hash(&a));
+        assert_eq!(token_hash(&a).len(), 64);
+    }
+}

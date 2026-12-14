@@ -380,6 +380,17 @@ pub struct McpStatus {
     pub port: u16,
     pub enabled: bool,
     pub authorized_until: i64,
+    /// A token has been issued and is still valid.
+    pub has_token: bool,
+}
+
+/// Issued token: the plaintext is returned once and never stored again.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpTokenIssued {
+    #[serde(flatten)]
+    pub status: McpStatus,
+    pub token: String,
 }
 
 fn mcp_snapshot(store: &Store, server: &crate::mcp::McpServer) -> McpStatus {
@@ -389,6 +400,7 @@ fn mcp_snapshot(store: &Store, server: &crate::mcp::McpServer) -> McpStatus {
         port: server.port(),
         enabled: view.mcp_enabled,
         authorized_until: view.mcp_authorized_until,
+        has_token: !view.mcp_token_hash.is_empty() && view.mcp_authorized_until > now_ms(),
     }
 }
 
@@ -405,7 +417,8 @@ pub fn mcp_status(store: State<'_, Store>, server: State<'_, crate::mcp::McpServ
     mcp_snapshot(&store, &server)
 }
 
-/// Grant (extend) the time-limited access token. Does not toggle the server.
+/// Issue a new access token valid for the chosen duration. The plaintext is
+/// returned to the caller exactly once; only its hash is persisted.
 #[tauri::command]
 pub fn mcp_authorize(
     app: tauri::AppHandle,
@@ -413,13 +426,15 @@ pub fn mcp_authorize(
     server: State<'_, crate::mcp::McpServer>,
     minutes: i64,
     port: Option<u16>,
-) -> Result<McpStatus, String> {
+) -> Result<McpTokenIssued, String> {
+    let token = ssh_link_core::crypto::generate_token()?;
     let mut view = store.settings_view();
     let minutes = minutes.clamp(1, 24 * 60);
     if let Some(p) = port {
         view.mcp_port = p;
     }
     view.mcp_authorized_until = now_ms() + minutes * 60_000;
+    view.mcp_token_hash = ssh_link_core::crypto::token_hash(&token);
     let port = view.mcp_port;
     let enabled = view.mcp_enabled;
     store.save_settings(view).map_err(|e| e.to_string())?;
@@ -428,7 +443,10 @@ pub fn mcp_authorize(
         server.stop();
         server.start(app, port)?;
     }
-    Ok(mcp_snapshot(&store, &server))
+    Ok(McpTokenIssued {
+        status: mcp_snapshot(&store, &server),
+        token,
+    })
 }
 
 /// Switch the MCP service on or off (independent of the access token).
@@ -479,6 +497,7 @@ pub fn mcp_revoke(
 ) -> Result<McpStatus, String> {
     let mut view = store.settings_view();
     view.mcp_authorized_until = 0;
+    view.mcp_token_hash = String::new();
     store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
 }

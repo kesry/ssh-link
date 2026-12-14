@@ -5,6 +5,7 @@ import type {
   FileEntry,
   HostConfig,
   McpStatus,
+  McpTokenIssued,
   Metrics,
   RecordingInfo,
   SessionInfo,
@@ -62,7 +63,7 @@ export const api = {
 
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
   mcpAuthorize: (minutes: number, port?: number) =>
-    invoke<McpStatus>("mcp_authorize", { minutes, port }),
+    invoke<McpTokenIssued>("mcp_authorize", { minutes, port }),
   mcpStart: (enabled?: boolean) => invoke<McpStatus>("mcp_start", { enabled }),
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
   mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),

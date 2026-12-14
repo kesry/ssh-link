@@ -4,6 +4,7 @@ import type { McpStatus } from "../types";
 import { loadAiConfig, saveAiConfig, type AiConfig } from "../aiGuard";
 import { themedAlert } from "../dialog";
 import { Icon } from "./Icon";
+import { TokenDialog } from "./TokenDialog";
 
 const DURATIONS: { label: string; minutes: number }[] = [
   { label: "15 分钟", minutes: 15 },
@@ -81,6 +82,11 @@ export function AiSettings() {
   const [port, setPort] = useState(8642);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
+  /** Selected validity for the next token (minutes). */
+  const [minutes, setMinutes] = useState(60);
+  /** Plaintext of the token just issued — cleared when the dialog closes. */
+  const [issued, setIssued] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState(0);
   const [ai, setAi] = useState<AiConfig>(() => loadAiConfig());
 
   const refresh = () => {
@@ -100,13 +106,22 @@ export function AiSettings() {
     return () => window.clearInterval(t);
   }, []);
 
-  const authorize = async (minutes: number) => {
+  /** Issue a new token; the plaintext is shown once in a dialog for copying. */
+  const issueToken = async () => {
     setBusy(true);
     try {
-      const s = await api.mcpAuthorize(minutes, port);
-      setStatus(s);
+      const result = await api.mcpAuthorize(minutes, port);
+      setStatus({
+        running: result.running,
+        port: result.port,
+        enabled: result.enabled,
+        authorizedUntil: result.authorizedUntil,
+        hasToken: result.hasToken,
+      });
+      setExpiresAt(result.authorizedUntil);
+      setIssued(result.token);
     } catch (e) {
-      void themedAlert("MCP 授权", String(e));
+      void themedAlert("申请令牌", String(e));
     } finally {
       setBusy(false);
     }
@@ -149,8 +164,9 @@ export function AiSettings() {
     <div className="ai-settings">
       <Group id="mcp" title="MCP 服务器（供 AI 客户端调用）" icon="plug" defaultOpen>
       <p className="settings-hint">
-        「服务开关」决定 MCP 服务是否运行；「授权」只决定访问令牌的有效时长，到期后 AI
-        客户端将被拒绝访问，需重新授权。所有命令都会经过危险命令拦截与敏感信息脱敏。
+        「服务开关」决定 MCP 服务是否运行。AI 客户端调用时需要在请求头中携带访问令牌
+        （Authorization: Bearer），令牌由你在下方申请、有效期自选，到期后需重新申请。
+        所有命令都会经过危险命令拦截与敏感信息脱敏。
       </p>
 
       <div className="field">
@@ -205,28 +221,35 @@ export function AiSettings() {
       </div>
 
       <div className="field">
-        <span>授权时长（设置访问令牌有效期）</span>
+        <span>申请访问令牌</span>
         <div className="field-inline wrap">
-          {DURATIONS.map((d) => (
-            <button
-              key={d.minutes}
-              className="btn small"
-              disabled={busy}
-              onClick={() => void authorize(d.minutes)}
-            >
-              授权 {d.label}
-            </button>
-          ))}
+          <div className="segmented small" role="radiogroup" aria-label="令牌有效期">
+            {DURATIONS.map((d) => (
+              <button
+                key={d.minutes}
+                role="radio"
+                aria-checked={minutes === d.minutes}
+                className={minutes === d.minutes ? "active" : ""}
+                disabled={busy}
+                onClick={() => setMinutes(d.minutes)}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+          <button className="btn primary small" disabled={busy} onClick={() => void issueToken()}>
+            申请令牌
+          </button>
         </div>
       </div>
 
       <div className="field">
-        <span>访问令牌</span>
+        <span>当前令牌</span>
         <div className="field-inline">
           <span className={`mcp-badge ${authorized ? "on" : "off"}`}>
             {authorized
               ? `有效，剩余 ${formatRemaining(status!.authorizedUntil)}`
-              : "未授权或已过期"}
+              : "暂无有效令牌，请申请"}
           </span>
           <button className="btn ghost small" disabled={busy || !authorized} onClick={() => void revoke()}>
             立即失效
@@ -290,6 +313,14 @@ export function AiSettings() {
         />
       </div>
       </Group>
+
+      {issued !== null && (
+        <TokenDialog
+          token={issued}
+          expiresAt={expiresAt}
+          onClose={() => setIssued(null)}
+        />
+      )}
     </div>
   );
 }

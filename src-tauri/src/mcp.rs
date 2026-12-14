@@ -130,8 +130,9 @@ async fn handle_conn(app: tauri::AppHandle, mut stream: TcpStream) -> Result<(),
         body.extend_from_slice(&chunk[..n]);
     }
 
+    let token = bearer_token(&head);
     let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let response = match handle_rpc(&app, request).await {
+    let response = match handle_rpc(&app, request, token.as_deref()).await {
         Some(v) => v,
         None => {
             // Notification: no response body required.
@@ -167,7 +168,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// Dispatch one JSON-RPC message.
-async fn handle_rpc(app: &tauri::AppHandle, req: Value) -> Option<Value> {
+async fn handle_rpc(app: &tauri::AppHandle, req: Value, token: Option<&str>) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req
         .get("method")
@@ -196,7 +197,7 @@ async fn handle_rpc(app: &tauri::AppHandle, req: Value) -> Option<Value> {
         })),
         "ping" => reply(json!({})),
         "tools/list" => reply(json!({ "tools": tool_definitions() })),
-        "tools/call" => match call_tool(app, &req).await {
+        "tools/call" => match call_tool(app, &req, token).await {
             Ok(text) => reply(json!({
                 "content": [{ "type": "text", "text": text }],
                 "isError": false
@@ -266,17 +267,45 @@ fn tool_definitions() -> Value {
     ])
 }
 
-/// Verify the time-limited authorization granted from the settings dialog.
-fn check_authorized(app: &tauri::AppHandle) -> Result<(), String> {
+/// Verify the service is on, a token exists, it has not expired, and the
+/// request presented it via the header: Authorization: Bearer <token>.
+fn check_authorized(app: &tauri::AppHandle, presented: Option<&str>) -> Result<(), String> {
     let store = app.state::<Store>();
     let view = store.settings_view();
     if !view.mcp_enabled {
-        return Err("MCP 未启用：请在「设置 → AI / MCP」中开启".to_string());
+        return Err("MCP 服务未开启：请在「设置 → AI 助手」中打开服务开关".to_string());
+    }
+    if view.mcp_token_hash.is_empty() {
+        return Err("尚未签发访问令牌：请在「设置 → AI 助手」中申请令牌".to_string());
     }
     if view.mcp_authorized_until <= now_ms() {
-        return Err("MCP 授权已过期：请在「设置 → AI / MCP」中重新授权".to_string());
+        return Err("访问令牌已过期：请在「设置 → AI 助手」中重新申请".to_string());
+    }
+    let presented = presented.ok_or_else(|| {
+        "缺少访问令牌：请在请求头中携带 " + BT + "".to_string()
+    })?;
+    if ssh_link_core::crypto::token_hash(presented) != view.mcp_token_hash {
+        return Err("访问令牌无效".to_string());
     }
     Ok(())
+}
+
+/// Extract the bearer token from raw request headers.
+fn bearer_token(headers: &str) -> Option<String> {
+    headers.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if !name.trim().eq_ignore_ascii_case("authorization") {
+            return None;
+        }
+        let value = value.trim();
+        Some(
+            value
+                .strip_prefix("Bearer ")
+                .or_else(|| value.strip_prefix("bearer "))
+                .unwrap_or(value)
+                .to_string(),
+        )
+    })
 }
 
 fn find_host(app: &tauri::AppHandle, key: &str) -> Result<HostConfig, String> {
@@ -288,7 +317,11 @@ fn find_host(app: &tauri::AppHandle, key: &str) -> Result<HostConfig, String> {
         .ok_or_else(|| format!("未找到主机：{key}"))
 }
 
-async fn call_tool(app: &tauri::AppHandle, req: &Value) -> Result<String, String> {
+async fn call_tool(
+    app: &tauri::AppHandle,
+    req: &Value,
+    token: Option<&str>,
+) -> Result<String, String> {
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let name = params
         .get("name")
@@ -296,7 +329,7 @@ async fn call_tool(app: &tauri::AppHandle, req: &Value) -> Result<String, String
         .unwrap_or_default();
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
 
-    check_authorized(app)?;
+    check_authorized(app, token)?;
 
     let arg_str = |key: &str| -> Result<String, String> {
         args.get(key)

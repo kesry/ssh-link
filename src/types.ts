@@ -156,6 +156,13 @@ export interface McpStatus {
   port: number;
   enabled: boolean;
   authorizedUntil: number;
+  /** A token has been issued and is still valid. */
+  hasToken: boolean;
+}
+
+/** Result of issuing a token; `token` is shown exactly once. */
+export interface McpTokenIssued extends McpStatus {
+  token: string;
 }
 
 export function emptyHost(): HostConfig {

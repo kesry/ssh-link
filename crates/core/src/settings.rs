@@ -40,9 +40,12 @@ pub struct Settings {
     /// Local port the MCP server listens on.
     #[serde(default = "default_mcp_port")]
     pub mcp_port: u16,
-    /// Unix epoch milliseconds until which AI/MCP access is authorized.
+    /// Unix epoch milliseconds until which the MCP access token is valid.
     #[serde(default)]
     pub mcp_authorized_until: i64,
+    /// SHA-256 of the current MCP access token (the token itself is never stored).
+    #[serde(default)]
+    pub mcp_token_hash: String,
     /// Run dangerous-command detection for AI/MCP driven commands.
     #[serde(default = "default_ai_guard")]
     pub ai_guard: bool,
@@ -94,6 +97,7 @@ impl Default for Settings {
             mcp_enabled: false,
             mcp_port: default_mcp_port(),
             mcp_authorized_until: 0,
+            mcp_token_hash: String::new(),
             ai_guard: default_ai_guard(),
         }
     }
@@ -112,6 +116,7 @@ impl Default for SettingsView {
             mcp_enabled: false,
             mcp_port: default_mcp_port(),
             mcp_authorized_until: 0,
+            mcp_token_hash: String::new(),
             ai_guard: default_ai_guard(),
         }
     }
@@ -145,6 +150,7 @@ impl Settings {
             mcp_enabled: self.mcp_enabled,
             mcp_port: self.mcp_port,
             mcp_authorized_until: self.mcp_authorized_until,
+            mcp_token_hash: self.mcp_token_hash.clone(),
             ai_guard: self.ai_guard,
         }
     }
@@ -160,6 +166,7 @@ impl Settings {
         self.mcp_enabled = view.mcp_enabled;
         self.mcp_port = view.mcp_port;
         self.mcp_authorized_until = view.mcp_authorized_until;
+        self.mcp_token_hash = view.mcp_token_hash.clone();
         self.ai_guard = view.ai_guard;
     }
 }

@@ -1631,10 +1631,10 @@ body.resizing .splitter::after {
 
 /* ---------- Settings dialog ---------- */
 .settings-dialog {
-  width: 640px;
+  width: 760px;
   max-height: none;
   /* Stable height regardless of which tab is open; content scrolls inside. */
-  height: min(600px, calc(100vh - 48px));
+  height: min(620px, calc(100vh - 48px));
   display: flex;
   flex-direction: column;
 }
@@ -3349,4 +3349,65 @@ body.resizing .splitter::after {
 .inline-field .text-input.narrow {
   width: 76px;
   padding: 5px 8px;
+}
+
+/* ---------- Access token dialog ---------- */
+.token-dialog {
+  width: 520px;
+}
+
+.token-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.token-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: monospace;
+  font-size: 12px;
+  letter-spacing: 0.2px;
+  outline: none;
+}
+
+.token-input:focus {
+  border-color: var(--accent);
+}
+
+.btn.small.ok {
+  border-color: var(--green);
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.token-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.token-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.token-usage {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-family: monospace;
+  font-size: 11.5px;
 }
