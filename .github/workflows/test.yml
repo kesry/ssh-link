@@ -31,8 +31,13 @@ jobs:
 
       - name: 安装 Linux 依赖
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          # GitHub runner images ship the Microsoft apt repo, which intermittently
+          # returns 403 and aborts the whole apt run. It is irrelevant here.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/azure-cli.list \
+                     /etc/apt/sources.list.d/microsoft-edge.list
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             build-essential curl wget file libudev-dev
@@ -58,8 +63,13 @@ jobs:
 
       - name: 安装 Linux 依赖
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          # GitHub runner images ship the Microsoft apt repo, which intermittently
+          # returns 403 and aborts the whole apt run. It is irrelevant here.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/azure-cli.list \
+                     /etc/apt/sources.list.d/microsoft-edge.list
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             build-essential curl wget file libudev-dev
@@ -129,8 +139,13 @@ jobs:
       - name: 安装 Linux 依赖
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          # GitHub runner images ship the Microsoft apt repo, which intermittently
+          # returns 403 and aborts the whole apt run. It is irrelevant here.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/azure-cli.list \
+                     /etc/apt/sources.list.d/microsoft-edge.list
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             build-essential curl wget file libudev-dev
