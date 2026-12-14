@@ -11,6 +11,7 @@ import type {
   SessionInfo,
   SessionStatus,
   Settings,
+  QuickConnect,
   TunnelInfo,
   TunnelSpec,
 } from "./types";
@@ -70,6 +71,9 @@ export const api = {
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
   mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),
 
+  quickRequest: () => invoke<QuickConnect | null>("quick_request"),
+  quickConnect: (req: QuickConnect) => invoke<SessionInfo>("quick_connect", { req }),
+
   tunnelList: (sessionId?: string) => invoke<TunnelInfo[]>("tunnel_list", { sessionId }),
   tunnelStart: (sessionId: string, spec: TunnelSpec) =>
     invoke<TunnelInfo>("tunnel_start", { sessionId, spec }),
@@ -115,4 +119,9 @@ export function onAdbDevices(cb: (devices: AdbDevice[]) => void): Promise<Unlist
 /** Fires when a USB / device change is detected (serial adapter, phone, …). */
 export function onUsbChanged(cb: () => void): Promise<UnlistenFn> {
   return listen("usb:changed", () => cb());
+}
+
+/** Fires when an external page hands us a ssh:// URL while the app is running. */
+export function onQuickConnect(cb: (req: QuickConnect) => void): Promise<UnlistenFn> {
+  return listen<QuickConnect>("quick:connect", (e) => cb(e.payload));
 }

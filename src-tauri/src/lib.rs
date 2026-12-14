@@ -2,6 +2,7 @@
 
 mod commands;
 mod mcp;
+mod quick;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ssh_link_core::{SessionEvent, SessionManager, Store};
@@ -14,6 +15,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             let config_dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&config_dir)?;
@@ -42,6 +44,7 @@ pub fn run() {
             app.manage(manager);
             app.manage(mcp::McpServer::default());
             app.manage(ssh_link_core::TunnelManager::default());
+            app.manage(quick::QuickState::default());
 
             // Bridge core session events to the webview.
             let handle = app.app_handle().clone();
@@ -87,6 +90,32 @@ pub fn run() {
                     let _ = usb_handle.emit("usb:changed", ());
                 }
             });
+
+            // PuTTY-style external launch: a ssh:// or ssh-link:// URL opens an
+            // ephemeral terminal (nothing is written to the hosts file).
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let dl_handle = app.app_handle().clone();
+                // Linux has no install-time registration, so claim the schemes
+                // now; Windows/macOS are handled by the installer.
+                #[cfg(target_os = "linux")]
+                {
+                    for scheme in ["ssh-link", "ssh"] {
+                        let _ = app.deep_link().register(scheme);
+                    }
+                }
+
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        if let Some(req) = quick::parse_url(url.as_str()) {
+                            let _ = dl_handle.emit("quick:connect", &req);
+                            if let Some(state) = dl_handle.try_state::<quick::QuickState>() {
+                                state.store(req);
+                            }
+                        }
+                    }
+                });
+            }
 
             // ADB device bridge: the core watches the adb server socket and only
             // pushes when the device table changes (no polling, no console).
@@ -139,6 +168,8 @@ pub fn run() {
             commands::tunnel_list,
             commands::tunnel_start,
             commands::tunnel_stop,
+            commands::quick_request,
+            commands::quick_connect,
             commands::mcp_authorize,
             commands::password_state,
             commands::set_password,

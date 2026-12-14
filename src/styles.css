@@ -3562,3 +3562,27 @@ body.resizing .splitter::after {
 .mono {
   font-family: monospace;
 }
+
+/* ---------- Quick connect (URL launch) dialog ---------- */
+.quick-dialog {
+  width: 560px;
+}
+
+.quick-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quick-body .settings-hint {
+  margin: 0;
+}
+
+.quick-body .settings-hint b {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.mono {
+  font-family: monospace;
+}

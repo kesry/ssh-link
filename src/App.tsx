@@ -1,5 +1,12 @@
 import { useEffect, useMemo } from "react";
-import { onAdbDevices, onSessionExit, onSessionStatus, onSessionCwd, onUsbChanged } from "./api";
+import {
+  onAdbDevices,
+  onQuickConnect,
+  onSessionExit,
+  onSessionStatus,
+  onSessionCwd,
+  onUsbChanged,
+} from "./api";
 import { useStore } from "./store";
 import { TopBar } from "./components/TopBar";
 import { HostsPanel } from "./components/HostsPanel";
@@ -10,6 +17,7 @@ import { TerminalView } from "./components/TerminalView";
 import { AppModal } from "./components/AppModal";
 import { RecordingPlayer } from "./components/RecordingPlayer";
 import { TunnelDialog } from "./components/TunnelDialog";
+import { QuickConnectDialog } from "./components/QuickConnectDialog";
 import { LockScreen } from "./components/LockScreen";
 import { Icon } from "./components/Icon";
 import { CommandBar } from "./components/CommandBar";
@@ -56,6 +64,8 @@ export default function App() {
     recordingPlayerOpen,
     tunnelSessionId,
     closeTunnel,
+    quickDialogOpen,
+    closeQuickDialog,
   } = store;
 
   /** Session whose tunnel dialog is open (undefined once it is gone). */
@@ -75,6 +85,21 @@ export default function App() {
     const t = setInterval(() => void scanSerialPorts(), 4000);
     return () => clearInterval(t);
   }, [scanSerialPorts, scanAdbDevices]);
+
+  // An external page (bastion console) can hand us a ssh:// URL while running:
+  // open another ephemeral terminal, exactly like the launch-time path.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void onQuickConnect((req) => {
+      if (disposed) return;
+      void useStore.getState().quickConnect(req).catch(() => undefined);
+    }).then((fn) => (disposed ? fn() : (unlisten = fn)));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   // USB hot-plug: rescan serial ports and ADB devices right away (debounced).
   useEffect(() => {
@@ -293,6 +318,7 @@ export default function App() {
       {settingsOpen && <SettingsDialog />}
       {recordingPlayerOpen && <RecordingPlayer />}
       {tunnelSession && <TunnelDialog session={tunnelSession} onClose={closeTunnel} />}
+      {quickDialogOpen && <QuickConnectDialog onClose={closeQuickDialog} />}
       <AppModal />
       {lock && <LockScreen />}
     </div>

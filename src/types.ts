@@ -134,6 +134,16 @@ export interface AdbDevice {
   model: string;
 }
 
+/** A connection request from an external page / URL (never persisted). */
+export interface QuickConnect {
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  title?: string;
+  terminal: string;
+}
+
 /** SSH tunnel direction. */
 export type TunnelKind = "local" | "dynamic";
 

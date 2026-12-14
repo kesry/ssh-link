@@ -1,0 +1,378 @@
+//! PuTTY-style "quick connect".
+//!
+//! Lets an external page (e.g. a bastion host's web console) launch a terminal:
+//!
+//! * `ssh-link://connect?host=10.0.0.5&port=22&user=root&password=…`
+//! * `ssh://root@10.0.0.5:2222`
+//! * `ssh-link -ssh root@10.0.0.5 -P 2222 -pw secret -title "prod"` (PuTTY flags)
+//!
+//! Sessions opened this way are **ephemeral**: the profile is never written to
+//! the hosts file, so nothing about the jump target is persisted locally.
+
+use serde::{Deserialize, Serialize};
+
+/// A connection request coming from outside the app.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickConnect {
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub username: String,
+    /// Only kept in memory for the lifetime of the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub terminal: String,
+}
+
+fn default_port() -> u16 {
+    22
+}
+
+impl QuickConnect {
+    /// Normalise and validate. Returns `None` for unusable requests.
+    fn finish(mut self) -> Option<Self> {
+        self.host = self.host.trim().to_string();
+        if self.host.is_empty() {
+            return None;
+        }
+        // Accept "host:port" pasted into the host field.
+        if let Some((h, p)) = split_host_port(&self.host) {
+            self.host = h;
+            if self.port == default_port() {
+                self.port = p;
+            }
+        }
+        if self.port == 0 {
+            self.port = default_port();
+        }
+        self.username = self.username.trim().to_string();
+        if self.username.is_empty() {
+            self.username = "root".to_string();
+        }
+        if self.terminal.trim().is_empty() {
+            self.terminal = "xterm-256color".to_string();
+        }
+        let title = self
+            .title
+            .as_ref()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        self.title = title;
+        Some(self)
+    }
+
+    /// Display name for the tab.
+    pub fn display_name(&self) -> String {
+        self.title
+            .clone()
+            .unwrap_or_else(|| format!("{}@{}", self.username, self.host))
+    }
+}
+
+fn split_host_port(value: &str) -> Option<(String, u16)> {
+    let (h, p) = value.rsplit_once(':')?;
+    let port: u16 = p.parse().ok()?;
+    if h.is_empty() || port == 0 {
+        return None;
+    }
+    Some((h.to_string(), port))
+}
+
+/// Decode one `percent`-encoded component (`%20`, `%40`, …).
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(b) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(b);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Parse a `ssh://` / `ssh-link://` URL.
+pub fn parse_url(raw: &str) -> Option<QuickConnect> {
+    let raw = raw.trim();
+    let (scheme, rest) = raw.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "ssh" && scheme != "ssh-link" && scheme != "sshlink" {
+        return None;
+    }
+
+    // Split off the query string.
+    let (authority, query) = match rest.split_once('?') {
+        Some((a, q)) => (a, Some(q)),
+        None => (rest, None),
+    };
+
+    let mut req = QuickConnect {
+        host: String::new(),
+        port: default_port(),
+        username: String::new(),
+        password: None,
+        title: None,
+        terminal: String::new(),
+    };
+
+    // ssh-link://connect?host=…  → authority is the action, host comes from query.
+    let authority_is_action = scheme != "ssh";
+
+    if !authority.is_empty() && !authority_is_action {
+        // [user[:password]@]host[:port]
+        let (userinfo, hostport) = match authority.rsplit_once('@') {
+            Some((u, h)) => (Some(u), h),
+            None => (None, authority),
+        };
+        if let Some(u) = userinfo {
+            let (user, pass) = match u.split_once(':') {
+                Some((a, b)) => (a, Some(b)),
+                None => (u, None),
+            };
+            req.username = decode(user);
+            if let Some(p) = pass {
+                if !p.is_empty() {
+                    req.password = Some(decode(p));
+                }
+            }
+        }
+        match split_host_port(hostport) {
+            Some((h, p)) => {
+                req.host = decode(&h);
+                req.port = p;
+            }
+            None => req.host = decode(hostport),
+        }
+    }
+
+    if let Some(query) = query {
+        for pair in query.split('&') {
+            if pair.is_empty() {
+                continue;
+            }
+            let (key, value) = match pair.split_once('=') {
+                Some((k, v)) => (k, v),
+                None => (pair, ""),
+            };
+            let value = decode(value);
+            match key.to_ascii_lowercase().as_str() {
+                "host" | "hostname" => req.host = value,
+                "port" => {
+                    if let Ok(p) = value.parse::<u16>() {
+                        req.port = p;
+                    }
+                }
+                "user" | "username" | "login" => req.username = value,
+                "password" | "pass" | "pw" => {
+                    if !value.is_empty() {
+                        req.password = Some(value);
+                    }
+                }
+                "title" | "name" => req.title = Some(value),
+                "terminal" | "term" => req.terminal = value,
+                _ => {}
+            }
+        }
+    }
+
+    req.finish()
+}
+
+/// Parse command-line arguments (PuTTY-compatible flags are supported).
+pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
+    // A bare URL argument wins.
+    for arg in args {
+        if let Some(req) = parse_url(arg) {
+            return Some(req);
+        }
+    }
+
+    let mut req = QuickConnect {
+        host: String::new(),
+        port: default_port(),
+        username: String::new(),
+        password: None,
+        title: None,
+        terminal: String::new(),
+    };
+    let mut seen_any = false;
+
+    /// Value following a flag, advancing the cursor.
+    fn value_at(args: &[String], i: &mut usize) -> Option<String> {
+        *i += 1;
+        args.get(*i).cloned()
+    }
+
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].clone();
+        match arg.as_str() {
+            "-ssh" | "--ssh" | "-host" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    // PuTTY allows `user@host` here.
+                    match v.rsplit_once('@') {
+                        Some((u, h)) => {
+                            req.username = u.to_string();
+                            req.host = h.to_string();
+                        }
+                        None => req.host = v,
+                    }
+                    seen_any = true;
+                }
+            }
+            "-P" | "-p" | "--port" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    if let Ok(p) = v.parse::<u16>() {
+                        req.port = p;
+                    }
+                }
+            }
+            "-l" | "--user" | "--username" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    req.username = v;
+                    seen_any = true;
+                }
+            }
+            "-pw" | "--password" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    req.password = Some(v);
+                    seen_any = true;
+                }
+            }
+            "-title" | "--title" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    req.title = Some(v);
+                }
+            }
+            _ => {
+                // Bare `user@host` or `host`.
+                if !arg.starts_with('-') && req.host.is_empty() {
+                    match arg.rsplit_once('@') {
+                        Some((u, h)) => {
+                            req.username = u.to_string();
+                            req.host = h.to_string();
+                        }
+                        None => req.host = arg.to_string(),
+                    }
+                    seen_any = true;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if !seen_any {
+        return None;
+    }
+    req.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_ssh_url() {
+        let req = parse_url("ssh://root@10.0.0.5:2222").unwrap();
+        assert_eq!(req.host, "10.0.0.5");
+        assert_eq!(req.port, 2222);
+        assert_eq!(req.username, "root");
+    }
+
+    #[test]
+    fn parses_app_url_with_query() {
+        let req =
+            parse_url("ssh-link://connect?host=bastion.internal&port=22&user=admin&password=p%40ss")
+                .unwrap();
+        assert_eq!(req.host, "bastion.internal");
+        assert_eq!(req.username, "admin");
+        assert_eq!(req.password.as_deref(), Some("p@ss"));
+    }
+
+    #[test]
+    fn parses_putty_flags() {
+        let args: Vec<String> = ["-ssh", "root@host1", "-P", "2200", "-pw", "x", "-title", "prod"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let req = parse_args(&args).unwrap();
+        assert_eq!(req.host, "host1");
+        assert_eq!(req.port, 2200);
+        assert_eq!(req.username, "root");
+        assert_eq!(req.display_name(), "prod");
+    }
+
+    #[test]
+    fn rejects_non_ssh_urls() {
+        assert!(parse_url("https://example.com").is_none());
+        assert!(parse_url("not a url").is_none());
+    }
+
+    #[test]
+    fn defaults_are_applied() {
+        let req = parse_url("ssh://10.0.0.9").unwrap();
+        assert_eq!(req.port, 22);
+        assert_eq!(req.username, "root");
+        assert_eq!(req.terminal, "xterm-256color");
+    }
+}
+
+/// Holds the most recent deep-link request.
+///
+/// A `ssh://` URL can arrive before the webview has subscribed to events, so we
+/// stash it here and let the frontend pull it once during startup.
+#[derive(Default, Clone)]
+pub struct QuickState(pub std::sync::Arc<std::sync::Mutex<Option<QuickConnect>>>);
+
+impl QuickState {
+    pub fn store(&self, req: QuickConnect) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = Some(req);
+        }
+    }
+
+    /// Take the pending request (clearing it so it only opens once).
+    pub fn take(&self) -> Option<QuickConnect> {
+        self.0.lock().ok().and_then(|mut guard| guard.take())
+    }
+}
+
+impl QuickConnect {
+    /// Build an in-memory host profile for this request.
+    ///
+    /// The returned profile is only used to spawn the session; it is never handed
+    /// to the store, so quick connections leave no trace on disk.
+    pub fn to_host_config(&self) -> ssh_link_core::HostConfig {
+        use ssh_link_core::{AuthMethod, ConnectionKind, HostConfig};
+        let auth = match &self.password {
+            Some(password) => AuthMethod::Password {
+                password: password.clone(),
+            },
+            None => AuthMethod::Agent,
+        };
+        HostConfig {
+            id: format!("quick-{}", uuid::Uuid::new_v4()),
+            name: self.display_name(),
+            kind: ConnectionKind::Ssh,
+            host: self.host.clone(),
+            port: self.port,
+            username: self.username.clone(),
+            auth,
+            terminal: self.terminal.clone(),
+            keepalive_interval: 30,
+            ..Default::default()
+        }
+    }
+}

@@ -31,6 +31,7 @@ export function HostsPanel() {
     removeHost,
     testHost,
     reloadHosts,
+    openQuickDialog,
     detectedHosts,
     moveHostToGroup,
     settings,
@@ -232,6 +233,13 @@ export function HostsPanel() {
         <span className="panel-title"><Icon name="server" size={13} /> 主机</span>
         {/* Actions stay grouped at the right edge of the header. */}
         <span className="panel-actions">
+          <button
+            className="icon-btn"
+            title="从链接快速连接（ssh://，不保存到本地）"
+            onClick={() => openQuickDialog()}
+          >
+            <Icon name="link" size={13} />
+          </button>
           <button
             className="icon-btn"
             title="重新加载主机、串口与 ADB 设备"

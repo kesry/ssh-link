@@ -6,6 +6,7 @@ import type {
   FileEntry,
   HostConfig,
   Metrics,
+  QuickConnect,
   SessionInfo,
   SessionStatus,
   Settings,
@@ -211,6 +212,19 @@ interface AppState {
   activeMenu: string | null;
   setActiveMenu: (id: string | null) => void;
 
+  /**
+   * Quick-connect profiles keyed by their synthetic host id. They exist only in
+   * memory: a URL-launched terminal is never written to the hosts file.
+   */
+  quickHosts: Record<string, QuickConnect>;
+  /** Open an ephemeral terminal from an external request. */
+  quickConnect: (req: QuickConnect) => Promise<void>;
+
+  /** 「从链接快速连接」窗口是否打开。 */
+  quickDialogOpen: boolean;
+  openQuickDialog: () => void;
+  closeQuickDialog: () => void;
+
   /** 已打开隧道窗口的会话 id（null 表示关闭）。 */
   tunnelSessionId: string | null;
   openTunnel: (sessionId: string) => void;
@@ -385,6 +399,8 @@ export const useStore = create<AppState>()((set, get) => ({
   recordingPlayerOpen: false,
   searchOpen: false,
   tunnelSessionId: null,
+  quickDialogOpen: false,
+  quickHosts: {},
   activeMenu: null,
 
   init: async () => {
@@ -395,6 +411,16 @@ export const useStore = create<AppState>()((set, get) => ({
     const accent = savedAccent(theme);
     applyAccent(accent);
     set({ accent });
+
+    // PuTTY-style launch: when the app was opened from a ssh:// URL or the
+    // command line, go straight to a terminal. Nothing is read from (or written
+    // to) the hosts file, so the storage setup and master password are irrelevant.
+    const pending = await api.quickRequest().catch(() => null);
+    if (pending) {
+      set({ settings, sessions, theme, ready: true, lock: null, hosts: [] });
+      await get().quickConnect(pending).catch(() => undefined);
+      return;
+    }
 
     // Master-password gate: hosts.enc can only be read once unlocked.
     const state = await api.passwordState().catch(() => ({
@@ -434,6 +460,22 @@ export const useStore = create<AppState>()((set, get) => ({
   setActiveMenu: (id) => set({ activeMenu: id }),
 
   setSearchOpen: (open) => set({ searchOpen: open }),
+
+  quickConnect: async (req) => {
+    const info = await api.quickConnect(req);
+    set((s) => ({
+      sessions: [...s.sessions, { ...info, tabKey: crypto.randomUUID() }],
+      activeId: info.id,
+      metrics: null,
+      dirCache: {},
+      currentPath: "/",
+      shellCwd: "",
+      quickHosts: { ...s.quickHosts, [info.hostId]: req },
+    }));
+  },
+
+  openQuickDialog: () => set({ quickDialogOpen: true }),
+  closeQuickDialog: () => set({ quickDialogOpen: false }),
 
   openTunnel: (sessionId) => set({ tunnelSessionId: sessionId }),
   closeTunnel: () => set({ tunnelSessionId: null }),
@@ -610,20 +652,32 @@ export const useStore = create<AppState>()((set, get) => ({
     if (!target) return;
     try {
       const detected = get().detectedHosts.find((h) => h.id === target.hostId);
-      const info = detected
-        ? await api.sessionStartRaw(detected, 120, 30)
-        : await api.sessionStart(target.hostId, 120, 30);
+      const quick = get().quickHosts[target.hostId];
+      const info = quick
+        ? await api.quickConnect(quick)
+        : detected
+          ? await api.sessionStartRaw(detected, 120, 30)
+          : await api.sessionStart(target.hostId, 120, 30);
       // Replace in place so the tab (and its terminal) stays where it is.
-      set((s) => ({
-        sessions: s.sessions.map((x) =>
-          x.id === id ? { ...info, tabKey: x.tabKey } : x,
-        ),
-        activeId: get().activeId === id ? info.id : get().activeId,
-        metrics: null,
-        dirCache: {},
-        currentPath: "/",
-        shellCwd: "",
-      }));
+      set((s) => {
+        // A quick-connect profile gets a fresh host id each time, so move the
+        // in-memory profile across or the next reconnect would look it up in
+        // the (non-existent) saved host list.
+        let quickHosts = s.quickHosts;
+        if (quick) {
+          const { [target.hostId]: _old, ...rest } = s.quickHosts;
+          quickHosts = { ...rest, [info.hostId]: quick };
+        }
+        return {
+          sessions: s.sessions.map((x) => (x.id === id ? { ...info, tabKey: x.tabKey } : x)),
+          activeId: get().activeId === id ? info.id : get().activeId,
+          metrics: null,
+          dirCache: {},
+          currentPath: "/",
+          shellCwd: "",
+          quickHosts,
+        };
+      });
     } catch (e) {
       set((s) => ({
         sessions: s.sessions.map((x) =>

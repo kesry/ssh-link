@@ -542,3 +542,47 @@ pub async fn tunnel_stop(
 ) -> Result<bool, String> {
     Ok(tunnels.stop(&id).await)
 }
+
+// --- PuTTY 式快速连接（外部唤起） -------------------------------------------
+
+/// Pending connection request from a `ssh://` URL or the command line.
+///
+/// Opening a session this way never touches the hosts file, so nothing about the
+/// jump target is stored locally.
+#[tauri::command]
+pub fn quick_request(
+    app: tauri::AppHandle,
+    state: State<'_, crate::quick::QuickState>,
+) -> Option<crate::quick::QuickConnect> {
+    // 1) A URL that arrived before the UI subscribed to events.
+    if let Some(req) = state.take() {
+        return Some(req);
+    }
+    // 2) The URL that launched the app (the web page click case). This is the
+    //    official way to detect a cold start from a deep link.
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        if let Ok(Some(urls)) = app.deep_link().get_current() {
+            for url in urls {
+                if let Some(req) = crate::quick::parse_url(url.as_str()) {
+                    return Some(req);
+                }
+            }
+        }
+    }
+    // 3) Plain command-line arguments (PuTTY-style flags or a bare URL).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    crate::quick::parse_args(&args)
+}
+
+/// Open an ephemeral session from a quick-connect request.
+#[tauri::command]
+pub fn quick_connect(
+    manager: State<'_, SessionManager>,
+    req: crate::quick::QuickConnect,
+) -> Result<SessionInfo, String> {
+    let host = req.to_host_config();
+    let (info, task) = manager.spawn(host, 120, 30);
+    tauri::async_runtime::spawn(task.run());
+    Ok(info)
+}
