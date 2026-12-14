@@ -1,5 +1,4 @@
-import { useId } from "react";
-import { useExclusiveMenu } from "../useExclusiveMenu";
+import { useAnchoredPopover } from "../useAnchoredPopover";
 
 export interface DropdownOption {
   value: string;
@@ -11,6 +10,10 @@ export interface DropdownOption {
  * WebKitGTK renderer draws with an unstyled system menu). The popup reuses the
  * app's .ctx-menu styling so it follows the dark/light theme and matches the
  * context menus.
+ *
+ * The popup is positioned in viewport coordinates (see useAnchoredPopover), so
+ * it is never clipped by a scrolling ancestor — that is what used to make the
+ * dropdown in the system panel appear to "not open".
  */
 export function Dropdown({
   value,
@@ -25,33 +28,37 @@ export function Dropdown({
   placeholder?: string;
   disabled?: boolean;
 }) {
-  const menuId = useId();
-  const [open, setOpen] = useExclusiveMenu(menuId);
+  const pop = useAnchoredPopover<HTMLButtonElement>({ align: "left", matchWidth: true });
 
   const selected = options.find((o) => o.value === value);
 
   return (
-    <div className={`dropdown ${disabled ? "disabled" : ""}`} data-menu={menuId}>
+    <div className={`dropdown ${disabled ? "disabled" : ""}`}>
       <button
+        ref={pop.anchorRef}
         type="button"
         className="dropdown-trigger"
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={pop.toggle}
       >
         <span className={`dropdown-value ellipsis ${selected ? "" : "placeholder"}`}>
           {selected ? selected.label : placeholder}
         </span>
         <span className="dropdown-caret">▾</span>
       </button>
-      {open && (
-        <div className="ctx-menu dropdown-menu">
+      {pop.open && (
+        <div
+          ref={pop.panelRef}
+          className="ctx-menu dropdown-menu"
+          style={pop.panelStyle()}
+        >
           {options.map((o) => (
             <div
               key={o.value}
               className={`ctx-item ${o.value === value ? "selected" : ""}`}
               onClick={() => {
                 onChange(o.value);
-                setOpen(false);
+                pop.close();
               }}
             >
               <span className="ellipsis">{o.label}</span>

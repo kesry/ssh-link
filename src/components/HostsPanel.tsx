@@ -4,7 +4,7 @@ import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
 import type { HostConfig } from "../types";
 import { Icon } from "./Icon";
 import { useExclusiveMenu } from "../useExclusiveMenu";
-import { hostDotState } from "../statusDot";
+import { hostDotLabel, hostDotState } from "../statusDot";
 
 interface MenuState {
   x: number;
@@ -27,7 +27,6 @@ export function HostsPanel() {
   const {
     hosts,
     sessions,
-    activeId,
     connectHost,
     openHostDialog,
     removeHost,
@@ -208,7 +207,10 @@ export function HostsPanel() {
         setHostMenuOpen(true);
       }}
     >
-      <span className={`host-dot ${hostDotState(sessions, activeId, h.id)}`} />
+      <span
+        className={`host-dot ${hostDotState(sessions, h)}`}
+        title={hostDotLabel(sessions, h)}
+      />
       <Icon
         name={h.kind === "serial" ? "plug" : h.kind === "adb" ? "chip" : "server"}
         size={12}

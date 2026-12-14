@@ -1971,13 +1971,11 @@ body.resizing .splitter::after {
 }
 
 .dropdown-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
+  /* Coordinates come from useAnchoredPopover (viewport space, fixed). */
   min-width: 0;
   max-height: 220px;
   overflow-y: auto;
+  z-index: 320;
 }
 
 .ctx-item.selected {
@@ -3555,15 +3553,8 @@ body.resizing .splitter::after {
 }
 
 /* ---------- 主机状态指示灯（仅主机面板） ----------
-   gray  = 未连接 / 连接失败 / 已断开
-   green = 连接正常，但该主机的终端没有被打开
-   green breathing = 正在连接，或该主机的终端正是当前打开的那一个 */
-.host-dot.on {
-  background: var(--green);
-  box-shadow: 0 0 6px var(--green);
-  opacity: 1;
-}
-
+   gray            = 未连接 / 连接失败 / 已断开
+   green breathing = 正在连接，或已连接（连接成功后即为呼吸效果） */
 .host-dot.busy {
   background: var(--green);
   animation: host-dot-breathe 1.5s ease-in-out infinite;
