@@ -420,11 +420,13 @@ pub fn mcp_authorize(
         view.mcp_port = p;
     }
     view.mcp_authorized_until = now_ms() + minutes * 60_000;
+    let port = view.mcp_port;
+    let enabled = view.mcp_enabled;
     store.save_settings(view).map_err(|e| e.to_string())?;
     // Already switched on → pick the new port / restart right away.
-    if view.mcp_enabled {
+    if enabled {
         server.stop();
-        server.start(app, view.mcp_port)?;
+        server.start(app, port)?;
     }
     Ok(mcp_snapshot(&store, &server))
 }
