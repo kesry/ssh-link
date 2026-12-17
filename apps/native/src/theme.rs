@@ -4,6 +4,8 @@
 //! 之所以用「全局当前主题 + 访问函数」而不是传参，是为了避免把 tokens 传遍
 //! 每个绘制函数（egui 里调用点非常多）。
 
+#![allow(dead_code)]
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
