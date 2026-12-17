@@ -325,7 +325,11 @@ struct App {
     editor: Option<HostEditor>,
 
     locked: bool,
+    /// 首次运行：还没有主密码，需要先设置（原生端可以独立完成初始化）。
+    needs_setup: bool,
+    data_dir_new: String,
     password: String,
+    password2: String,
     unlock_error: String,
 
     active: Option<Term>,
@@ -361,6 +365,12 @@ impl App {
         let view = store.settings_view();
         let font_size = view.font_size.max(9) as f32;
         let locked = store.is_locked();
+        // 未设置过主密码 → 先进「初始化」页，设置数据目录与主密码。
+        let needs_setup = !store.has_password();
+        let data_dir_new = view
+            .data_dir
+            .clone()
+            .unwrap_or_else(|| config_dir().display().to_string());
 
         let mut app = Self {
             store,
@@ -376,7 +386,10 @@ impl App {
             selected_host: None,
             editor: None,
             locked,
+            needs_setup,
+            data_dir_new,
             password: String::new(),
+            password2: String::new(),
             unlock_error: String::new(),
             active: None,
             terminal_focused: false,
@@ -399,7 +412,7 @@ impl App {
             status_line: String::new(),
             right_tab: RightTab::None,
         };
-        if !app.locked {
+        if !app.locked && !app.needs_setup {
             app.reload_hosts();
         }
         app
@@ -418,6 +431,43 @@ impl App {
                 self.hosts_error = format!("读取主机失败：{e}");
             }
         }
+    }
+
+    /// 首次运行：保存数据目录并设置主密码。
+    fn try_setup(&mut self) {
+        let password = self.password.trim().to_string();
+        let confirm = self.password2.trim().to_string();
+        if password.chars().count() < 4 {
+            self.unlock_error = "密码至少需要 4 个字符".to_string();
+            return;
+        }
+        if password != confirm {
+            self.unlock_error = "两次输入的密码不一致".to_string();
+            return;
+        }
+        // 先落数据目录，否则 hosts.enc 无处存放。
+        let mut view = self.store.settings_view();
+        let dir = self.data_dir_new.trim().to_string();
+        if dir.is_empty() {
+            self.unlock_error = "请选择数据保存位置".to_string();
+            return;
+        }
+        std::fs::create_dir_all(&dir).ok();
+        view.data_dir = Some(dir);
+        if let Err(e) = self.store.save_settings(view) {
+            self.unlock_error = format!("保存设置失败：{e}");
+            return;
+        }
+        if let Err(e) = self.store.set_password(&password) {
+            self.unlock_error = format!("设置密码失败：{e}");
+            return;
+        }
+        self.needs_setup = false;
+        self.password.clear();
+        self.password2.clear();
+        self.unlock_error.clear();
+        self.data_dir_input = self.data_dir_new.clone();
+        self.reload_hosts();
     }
 
     fn try_unlock(&mut self) {
@@ -972,7 +1022,53 @@ fn save_recording(
 // ---------------------------------------------------------------------------
 
 impl App {
+    fn setup_screen(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(60.0);
+                ui.heading("SSH LINK");
+                ui.add_space(6.0);
+                ui.label("首次使用：设置数据保存位置与主密码（用于加密主机列表）");
+                ui.add_space(14.0);
+
+                ui.label("数据保存位置");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(360.0),
+                );
+                ui.add_space(10.0);
+                ui.label("主密码（至少 4 位）");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.password)
+                        .password(true)
+                        .desired_width(360.0),
+                );
+                ui.add_space(8.0);
+                ui.label("确认主密码");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.password2)
+                        .password(true)
+                        .desired_width(360.0),
+                );
+                ui.add_space(12.0);
+                if ui.button("完成初始化").clicked() {
+                    self.try_setup();
+                }
+                if !self.unlock_error.is_empty() {
+                    ui.add_space(8.0);
+                    ui.colored_label(
+                        egui::Color32::from_rgb(220, 90, 80),
+                        self.unlock_error.as_str(),
+                    );
+                }
+            });
+        });
+    }
+
     fn unlock_screen(&mut self, ctx: &egui::Context) {
+        if self.needs_setup {
+            self.setup_screen(ctx);
+            return;
+        }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(80.0);
@@ -1824,7 +1920,7 @@ impl eframe::App for App {
         }
         ctx.request_repaint_after(Duration::from_millis(50));
 
-        if self.locked {
+        if self.needs_setup || self.locked {
             self.unlock_screen(ctx);
             return;
         }
