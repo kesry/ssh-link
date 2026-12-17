@@ -2153,8 +2153,15 @@ impl App {
     }
 
     fn files_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("文件");
-        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("文件").strong().size(13.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_action(ui, "↻", "刷新").clicked() {
+                    self.refresh_files();
+                }
+            });
+        });
+        ui.add_space(2.0);
         let connected = self
             .active
             .as_ref()
@@ -2172,62 +2179,117 @@ impl App {
         let mut download_entry: Option<FileEntry> = None;
 
         ui.horizontal(|ui| {
-            if ui.button("↑ 上级").clicked() {
+            if icon_action(ui, "↑", "上级目录").clicked() {
                 do_parent = true;
             }
-            if ui.button("刷新").clicked() {
-                do_refresh = true;
-            }
+            // 面包屑：可点击的路径段
+            egui::Frame::none()
+                .fill(theme::bg_elev_2())
+                .rounding(egui::Rounding::same(theme::radius_ctrl()))
+                .inner_margin(egui::Margin::symmetric(8.0, 3.0))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(self.files.path.as_str())
+                            .monospace()
+                            .size(11.5)
+                            .color(theme::text()),
+                    );
+                });
             if self.files.loading {
                 ui.spinner();
             }
         });
-        ui.label(egui::RichText::new(self.files.path.as_str()).monospace());
 
         if !self.files.error.is_empty() {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 90, 80),
-                self.files.error.as_str(),
-            );
+            ui.colored_label(theme::danger(), self.files.error.as_str());
         }
 
         egui::ScrollArea::vertical()
             .max_height(320.0)
             .show(ui, |ui| {
                 for entry in &self.files.entries {
-                    ui.horizontal(|ui| {
-                        let icon = if entry.is_dir { "📁" } else { "📄" };
-                        let label = format!("{icon} {}", entry.name);
-                        if ui.selectable_label(false, label).clicked() {
-                            if entry.is_dir {
-                                open_dir = Some(entry.path.clone());
-                            } else {
-                                download_entry = Some(entry.clone());
-                            }
+                    let row = egui::Frame::none()
+                        .rounding(egui::Rounding::same(theme::radius_ctrl()))
+                        .inner_margin(egui::Margin::symmetric(6.0, 3.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(if entry.is_dir { "▸" } else { "·" })
+                                        .size(12.0)
+                                        .color(if entry.is_dir {
+                                            theme::accent()
+                                        } else {
+                                            theme::text_dim()
+                                        }),
+                                );
+                                ui.label(
+                                    egui::RichText::new(entry.name.as_str())
+                                        .size(12.0)
+                                        .color(theme::text()),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new("✕")
+                                                        .size(11.0)
+                                                        .color(theme::text_dim()),
+                                                )
+                                                .frame(false),
+                                            )
+                                            .on_hover_text("删除")
+                                            .clicked()
+                                        {
+                                            delete_entry = Some(entry.clone());
+                                        }
+                                        if !entry.is_dir {
+                                            ui.label(
+                                                egui::RichText::new(human_bytes(entry.size))
+                                                    .size(10.5)
+                                                    .color(theme::text_dim()),
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+                    if row.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if row.clicked() {
+                        if entry.is_dir {
+                            open_dir = Some(entry.path.clone());
+                        } else {
+                            download_entry = Some(entry.clone());
                         }
-                        ui.label(
-                            egui::RichText::new(if entry.is_dir {
-                                String::new()
-                            } else {
-                                human_bytes(entry.size)
-                            })
-                            .weak(),
-                        );
-                        if ui.small_button("删除").clicked() {
-                            delete_entry = Some(entry.clone());
-                        }
-                    });
+                    }
                 }
                 if self.files.entries.is_empty() {
-                    ui.label("目录为空");
+                    ui.label(
+                        egui::RichText::new("目录为空")
+                            .size(12.0)
+                            .color(theme::text_dim()),
+                    );
                 }
             });
 
         ui.separator();
-        ui.label(egui::RichText::new("本地路径（上传源 / 下载目标）").weak());
-        ui.text_edit_singleline(&mut self.files.local_path);
+        ui.label(
+            egui::RichText::new("本地路径（上传源 / 下载目标）")
+                .size(10.5)
+                .color(theme::text_dim()),
+        );
+        ui.add(egui::TextEdit::singleline(&mut self.files.local_path).desired_width(f32::INFINITY));
         ui.horizontal(|ui| {
-            if ui.button("上传").clicked() {
+            let up = egui::Button::new(
+                egui::RichText::new("上传").size(12.0).color(theme::text()),
+            )
+            .fill(theme::accent());
+            if ui.add(up).clicked() {
                 self.sftp_upload();
             }
             if ui.button("新建目录").clicked() {
@@ -2339,7 +2401,11 @@ impl App {
 
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button("保存").clicked() {
+                let ok = egui::Button::new(
+                    egui::RichText::new("保存").size(12.0).color(theme::text()),
+                )
+                .fill(theme::accent());
+                if ui.add(ok).clicked() {
                     match editor.to_host() {
                         Ok(host) => save = Some(host),
                         Err(e) => editor.error = e,
