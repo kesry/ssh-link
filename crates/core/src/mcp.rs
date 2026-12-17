@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde_json::{json, Value};
 use crate::guard::{analyze_command, redact, Risk};
 use crate::ssh;
 use crate::{HostConfig, Store};
+use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -313,11 +313,7 @@ fn find_host(store: &Arc<Store>, key: &str) -> Result<HostConfig, String> {
         .ok_or_else(|| format!("未找到主机：{key}"))
 }
 
-async fn call_tool(
-    store: &Arc<Store>,
-    req: &Value,
-    token: Option<&str>,
-) -> Result<String, String> {
+async fn call_tool(store: &Arc<Store>, req: &Value, token: Option<&str>) -> Result<String, String> {
     let params = req.get("params").cloned().unwrap_or(Value::Null);
     let name = params
         .get("name")
@@ -336,7 +332,7 @@ async fn call_tool(
 
     match name {
         "list_hosts" => {
-                    let hosts = store.load_hosts().map_err(|e| e.to_string())?;
+            let hosts = store.load_hosts().map_err(|e| e.to_string())?;
             let list: Vec<Value> = hosts
                 .iter()
                 .map(|h| {

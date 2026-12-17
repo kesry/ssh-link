@@ -59,7 +59,7 @@ impl Term {
 // ---------------------------------------------------------------------------
 
 enum Msg {
-    Metrics(String, Result<Metrics, String>),
+    Metrics(String, Result<Box<Metrics>, String>),
     Files(String, Result<Vec<FileEntry>, String>),
     FileOp(Result<(), String>),
     Tunnels(Vec<TunnelInfo>),
@@ -112,8 +112,12 @@ impl HostEditor {
             ConnectionKind::Adb => KindForm::Adb,
         };
         let (auth, password, key_path) = match &host.auth {
-            AuthMethod::Password { password } => (AuthForm::Password, password.clone(), String::new()),
-            AuthMethod::PrivateKey { key_path, .. } => (AuthForm::Key, String::new(), key_path.clone()),
+            AuthMethod::Password { password } => {
+                (AuthForm::Password, password.clone(), String::new())
+            }
+            AuthMethod::PrivateKey { key_path, .. } => {
+                (AuthForm::Key, String::new(), key_path.clone())
+            }
             AuthMethod::Agent => (AuthForm::Agent, String::new(), String::new()),
         };
         Self {
@@ -550,7 +554,7 @@ impl App {
                     let same = self.active.as_ref().map(|t| t.id == id).unwrap_or(false);
                     if same {
                         match res {
-                            Ok(m) => self.metrics = Some(m),
+                            Ok(m) => self.metrics = Some(*m),
                             Err(_) => self.metrics = None,
                         }
                     }
@@ -601,7 +605,7 @@ impl App {
         let tx = self.ui_tx.clone();
         self.metrics_pending = true;
         self.rt.spawn(async move {
-            let res = mgr.metrics(&id).await;
+            let res = mgr.metrics(&id).await.map(Box::new);
             let _ = tx.send(Msg::Metrics(id, res));
         });
     }
@@ -940,13 +944,21 @@ fn save_recording(
 
     let safe: String = name
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let path = dir.join(format!("{safe}-{}.cast", now_ms()));
 
     let mut lines = vec![format!(
         "{{\"version\":2,\"width\":{},\"height\":{},\"title\":\"{}\"}}",
-        grid.0, grid.1, name.replace('"', "'")
+        grid.0,
+        grid.1,
+        name.replace('"', "'")
     )];
     for (t, data) in &rec.events {
         lines.push(format!("[{t:.3},\"o\",\"{data}\"]"));
@@ -1010,7 +1022,10 @@ impl App {
                 self.show_settings = !self.show_settings;
             }
             ui.separator();
-            if ui.selectable_label(self.right_tab == RightTab::System, "系统").clicked() {
+            if ui
+                .selectable_label(self.right_tab == RightTab::System, "系统")
+                .clicked()
+            {
                 self.right_tab = if self.right_tab == RightTab::System {
                     RightTab::None
                 } else {
@@ -1018,7 +1033,10 @@ impl App {
                 };
                 self.refresh_metrics_if_needed();
             }
-            if ui.selectable_label(self.right_tab == RightTab::Files, "文件").clicked() {
+            if ui
+                .selectable_label(self.right_tab == RightTab::Files, "文件")
+                .clicked()
+            {
                 self.right_tab = if self.right_tab == RightTab::Files {
                     RightTab::None
                 } else {
@@ -1047,7 +1065,10 @@ impl App {
                 .map(|t| t.recording.is_some())
                 .unwrap_or(false);
             if ui
-                .add_enabled(connected, egui::Button::new(if recording { "停止录屏" } else { "录屏" }))
+                .add_enabled(
+                    connected,
+                    egui::Button::new(if recording { "停止录屏" } else { "录屏" }),
+                )
                 .clicked()
             {
                 self.toggle_recording();
@@ -1068,7 +1089,10 @@ impl App {
         ui.heading("主机");
         ui.separator();
         if !self.hosts_error.is_empty() {
-            ui.colored_label(egui::Color32::from_rgb(220, 90, 80), self.hosts_error.as_str());
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 90, 80),
+                self.hosts_error.as_str(),
+            );
         }
 
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
@@ -1106,10 +1130,7 @@ impl App {
                             if ui.selectable_label(selected, text).clicked() {
                                 select_index = Some(*idx);
                             }
-                            if ui
-                                .small_button("连接")
-                                .clicked()
-                            {
+                            if ui.small_button("连接").clicked() {
                                 connect_index = Some(*idx);
                             }
                         }
@@ -1146,14 +1167,16 @@ impl App {
                 delete_selected = true;
             }
         });
+        let picked = self.selected_host.and_then(|i| self.hosts.get(i)).cloned();
         if edit_selected {
-            if let Some(host) = self.selected_host.and_then(|i| self.hosts.get(i)).cloned() {
-                self.editor = Some(HostEditor::from_host(&host));
+            if let Some(host) = picked.as_ref() {
+                self.editor = Some(HostEditor::from_host(host));
             }
         }
         if delete_selected {
-            if let Some(host) = self.selected_host.and_then(|i| self.hosts.get(i)).cloned() {
-                self.delete_host(&host.id);
+            if let Some(host) = picked.as_ref() {
+                let id = host.id.clone();
+                self.delete_host(&id);
             }
         }
     }
@@ -1370,38 +1393,43 @@ impl App {
         ui.label(egui::RichText::new(self.files.path.as_str()).monospace());
 
         if !self.files.error.is_empty() {
-            ui.colored_label(egui::Color32::from_rgb(220, 90, 80), self.files.error.as_str());
+            ui.colored_label(
+                egui::Color32::from_rgb(220, 90, 80),
+                self.files.error.as_str(),
+            );
         }
 
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            for entry in &self.files.entries {
-                ui.horizontal(|ui| {
-                    let icon = if entry.is_dir { "📁" } else { "📄" };
-                    let label = format!("{icon} {}", entry.name);
-                    if ui.selectable_label(false, label).clicked() {
-                        if entry.is_dir {
-                            open_dir = Some(entry.path.clone());
-                        } else {
-                            download_entry = Some(entry.clone());
+        egui::ScrollArea::vertical()
+            .max_height(320.0)
+            .show(ui, |ui| {
+                for entry in &self.files.entries {
+                    ui.horizontal(|ui| {
+                        let icon = if entry.is_dir { "📁" } else { "📄" };
+                        let label = format!("{icon} {}", entry.name);
+                        if ui.selectable_label(false, label).clicked() {
+                            if entry.is_dir {
+                                open_dir = Some(entry.path.clone());
+                            } else {
+                                download_entry = Some(entry.clone());
+                            }
                         }
-                    }
-                    ui.label(
-                        egui::RichText::new(if entry.is_dir {
-                            String::new()
-                        } else {
-                            human_bytes(entry.size)
-                        })
-                        .weak(),
-                    );
-                    if ui.small_button("删除").clicked() {
-                        delete_entry = Some(entry.clone());
-                    }
-                });
-            }
-            if self.files.entries.is_empty() {
-                ui.label("目录为空");
-            }
-        });
+                        ui.label(
+                            egui::RichText::new(if entry.is_dir {
+                                String::new()
+                            } else {
+                                human_bytes(entry.size)
+                            })
+                            .weak(),
+                        );
+                        if ui.small_button("删除").clicked() {
+                            delete_entry = Some(entry.clone());
+                        }
+                    });
+                }
+                if self.files.entries.is_empty() {
+                    ui.label("目录为空");
+                }
+            });
 
         ui.separator();
         ui.label(egui::RichText::new("本地路径（上传源 / 下载目标）").weak());
@@ -1442,92 +1470,94 @@ impl App {
         let mut open = true;
         let mut save: Option<HostConfig> = None;
         let mut cancel = false;
-        egui::Window::new(if editor.id.is_empty() { "新建主机" } else { "编辑主机" })
-            .open(&mut open)
-            .resizable(false)
-            .default_width(420.0)
-            .show(ctx, |ui| {
-                ui.label("名称");
-                ui.text_edit_singleline(&mut editor.name);
-                ui.label("分组（留空为未分组）");
-                ui.text_edit_singleline(&mut editor.group);
+        egui::Window::new(if editor.id.is_empty() {
+            "新建主机"
+        } else {
+            "编辑主机"
+        })
+        .open(&mut open)
+        .resizable(false)
+        .default_width(420.0)
+        .show(ctx, |ui| {
+            ui.label("名称");
+            ui.text_edit_singleline(&mut editor.name);
+            ui.label("分组（留空为未分组）");
+            ui.text_edit_singleline(&mut editor.group);
 
-                ui.label("连接类型");
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut editor.kind, KindForm::Ssh, "SSH");
-                    ui.selectable_value(&mut editor.kind, KindForm::Serial, "串口");
-                    ui.selectable_value(&mut editor.kind, KindForm::Adb, "ADB");
-                });
-
-                match editor.kind {
-                    KindForm::Ssh => {
-                        ui.label("主机地址");
-                        ui.text_edit_singleline(&mut editor.host);
-                        ui.label("端口");
-                        ui.text_edit_singleline(&mut editor.port);
-                        ui.label("用户名");
-                        ui.text_edit_singleline(&mut editor.username);
-                        ui.label("认证方式");
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut editor.auth, AuthForm::Agent, "SSH Agent");
-                            ui.selectable_value(&mut editor.auth, AuthForm::Password, "密码");
-                            ui.selectable_value(&mut editor.auth, AuthForm::Key, "私钥");
-                        });
-                        match editor.auth {
-                            AuthForm::Password => {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut editor.password).password(true),
-                                );
-                            }
-                            AuthForm::Key => {
-                                ui.label("私钥路径");
-                                ui.text_edit_singleline(&mut editor.key_path);
-                            }
-                            AuthForm::Agent => {}
-                        }
-                    }
-                    KindForm::Serial => {
-                        ui.label("串口设备");
-                        ui.text_edit_singleline(&mut editor.serial_port);
-                        let ports = ssh_link_core::serial::list_ports();
-                        if !ports.is_empty() {
-                            ui.horizontal_wrapped(|ui| {
-                                for p in ports.iter().take(6) {
-                                    if ui.small_button(p).clicked() {
-                                        editor.serial_port = p.clone();
-                                    }
-                                }
-                            });
-                        }
-                        ui.label("波特率");
-                        ui.text_edit_singleline(&mut editor.baud);
-                    }
-                    KindForm::Adb => {
-                        ui.label("ADB 设备序列号");
-                        ui.text_edit_singleline(&mut editor.adb_serial);
-                    }
-                }
-
-                ui.label("保活间隔（秒，0 表示关闭）");
-                ui.text_edit_singleline(&mut editor.keepalive);
-
-                if !editor.error.is_empty() {
-                    ui.colored_label(egui::Color32::from_rgb(220, 90, 80), editor.error.as_str());
-                }
-
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui.button("保存").clicked() {
-                        match editor.to_host() {
-                            Ok(host) => save = Some(host),
-                            Err(e) => editor.error = e,
-                        }
-                    }
-                    if ui.button("取消").clicked() {
-                        cancel = true;
-                    }
-                });
+            ui.label("连接类型");
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut editor.kind, KindForm::Ssh, "SSH");
+                ui.selectable_value(&mut editor.kind, KindForm::Serial, "串口");
+                ui.selectable_value(&mut editor.kind, KindForm::Adb, "ADB");
             });
+
+            match editor.kind {
+                KindForm::Ssh => {
+                    ui.label("主机地址");
+                    ui.text_edit_singleline(&mut editor.host);
+                    ui.label("端口");
+                    ui.text_edit_singleline(&mut editor.port);
+                    ui.label("用户名");
+                    ui.text_edit_singleline(&mut editor.username);
+                    ui.label("认证方式");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut editor.auth, AuthForm::Agent, "SSH Agent");
+                        ui.selectable_value(&mut editor.auth, AuthForm::Password, "密码");
+                        ui.selectable_value(&mut editor.auth, AuthForm::Key, "私钥");
+                    });
+                    match editor.auth {
+                        AuthForm::Password => {
+                            ui.add(egui::TextEdit::singleline(&mut editor.password).password(true));
+                        }
+                        AuthForm::Key => {
+                            ui.label("私钥路径");
+                            ui.text_edit_singleline(&mut editor.key_path);
+                        }
+                        AuthForm::Agent => {}
+                    }
+                }
+                KindForm::Serial => {
+                    ui.label("串口设备");
+                    ui.text_edit_singleline(&mut editor.serial_port);
+                    let ports = ssh_link_core::serial::list_ports();
+                    if !ports.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for p in ports.iter().take(6) {
+                                if ui.small_button(p).clicked() {
+                                    editor.serial_port = p.clone();
+                                }
+                            }
+                        });
+                    }
+                    ui.label("波特率");
+                    ui.text_edit_singleline(&mut editor.baud);
+                }
+                KindForm::Adb => {
+                    ui.label("ADB 设备序列号");
+                    ui.text_edit_singleline(&mut editor.adb_serial);
+                }
+            }
+
+            ui.label("保活间隔（秒，0 表示关闭）");
+            ui.text_edit_singleline(&mut editor.keepalive);
+
+            if !editor.error.is_empty() {
+                ui.colored_label(egui::Color32::from_rgb(220, 90, 80), editor.error.as_str());
+            }
+
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("保存").clicked() {
+                    match editor.to_host() {
+                        Ok(host) => save = Some(host),
+                        Err(e) => editor.error = e,
+                    }
+                }
+                if ui.button("取消").clicked() {
+                    cancel = true;
+                }
+            });
+        });
         if let Some(host) = save {
             self.save_host(host);
             return;
@@ -1696,12 +1726,19 @@ impl App {
                     }
                     ui.label(format!(
                         "状态：{}",
-                        if ui_state.running { "运行中" } else { "未运行" }
+                        if ui_state.running {
+                            "运行中"
+                        } else {
+                            "未运行"
+                        }
                     ));
                     ui.separator();
                     ui.label("访问令牌");
                     ui.label(if ui_state.has_token {
-                        format!("有效，剩余 {} 分钟", ((ui_state.until - now_ms()) / 60000).max(0))
+                        format!(
+                            "有效，剩余 {} 分钟",
+                            ((ui_state.until - now_ms()) / 60000).max(0)
+                        )
                     } else {
                         "暂无有效令牌".to_string()
                     });
@@ -1723,7 +1760,10 @@ impl App {
                         ui.add(egui::TextEdit::singleline(&mut shown));
                     }
                     if !ui_state.error.is_empty() {
-                        ui.colored_label(egui::Color32::from_rgb(220, 90, 80), ui_state.error.as_str());
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 90, 80),
+                            ui_state.error.as_str(),
+                        );
                     }
                 });
         }
