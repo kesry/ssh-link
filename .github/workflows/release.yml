@@ -74,7 +74,7 @@ jobs:
         run: pnpm build
 
   build:
-    name: 构建 (${{ matrix.platform }})
+    name: Web 版安装包 (${{ matrix.platform }})
     needs: verify
     strategy:
       fail-fast: false
@@ -148,7 +148,7 @@ jobs:
 
   # 原生桌面端（egui，不依赖 webview）。交叉编译 GL 依赖风险高，只出 x86_64。
   native:
-    name: 原生桌面端
+    name: 桌面端 (原生)
     needs: verify
     strategy:
       fail-fast: false

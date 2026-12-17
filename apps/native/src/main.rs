@@ -2067,6 +2067,85 @@ fn config_dir() -> PathBuf {
     PathBuf::from(".ssh-link")
 }
 
+/// 常见系统中文字体位置（按优先级）。
+fn cjk_font_candidates() -> Vec<PathBuf> {
+    let mut list: Vec<PathBuf> = Vec::new();
+    // 允许用户显式指定。
+    if let Ok(p) = std::env::var("SSH_LINK_FONT") {
+        if !p.trim().is_empty() {
+            list.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(windows)]
+    {
+        for name in [
+            "msyh.ttc",
+            "msyh.ttf",
+            "msyhl.ttc",
+            "simhei.ttf",
+            "simsun.ttc",
+            "Deng.ttf",
+        ] {
+            list.push(PathBuf::from(format!("C:\\Windows\\Fonts\\{name}")));
+        }
+        if let Ok(windir) = std::env::var("WINDIR") {
+            for name in ["msyh.ttc", "simhei.ttf", "simsun.ttc"] {
+                list.push(PathBuf::from(&windir).join("Fonts").join(name));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for p in [
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/STHeiti Light.ttc",
+            "/Library/Fonts/Arial Unicode.ttf",
+        ] {
+            list.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for p in [
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/truetype/arphic/uming.ttc",
+            "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        ] {
+            list.push(PathBuf::from(p));
+        }
+    }
+    list
+}
+
+/// egui 自带字体没有中日韩字形，这里补一个系统字体作为回退，否则中文显示为方块。
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let Some(path) = cjk_font_candidates().into_iter().find(|p| p.exists()) else {
+        ctx.set_fonts(fonts);
+        return;
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        ctx.set_fonts(fonts);
+        return;
+    };
+    fonts
+        .font_data
+        .insert("cjk".to_owned(), egui::FontData::from_owned(bytes));
+    // 比例字体与等宽字体都追加为回退，终端里的中文同样能显示。
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts
+            .families
+            .entry(family)
+            .or_default()
+            .push("cjk".to_owned());
+    }
+    ctx.set_fonts(fonts);
+}
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]),
@@ -2075,6 +2154,9 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "SSH LINK",
         options,
-        Box::new(|_cc| Ok(Box::new(App::new()))),
+        Box::new(|cc| {
+            install_fonts(&cc.egui_ctx);
+            Ok(Box::new(App::new()))
+        }),
     )
 }
