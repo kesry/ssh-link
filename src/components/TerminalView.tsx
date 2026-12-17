@@ -461,6 +461,8 @@ export function TerminalView({ session }: { session: SessionInfo }) {
         <div className="terminal-overlay">
           <div className="spinner" />
           <span>正在连接 {session.name}…</span>
+          {/* 后端会把具体原因（例如等待手机授权）放在 message 里，必须显示出来 */}
+          {session.message && <span className="disc-hint">{session.message}</span>}
         </div>
       )}
       {(status === "closed" || status === "error") && (

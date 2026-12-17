@@ -225,44 +225,96 @@ fn serial_of(host: &HostConfig) -> String {
 
 /// State of one device, read from the server socket.
 fn device_state(serial: &str) -> Option<String> {
-    let text = host_request("host:devices").ok()?;
-    parse_devices(&text)
-        .into_iter()
-        .find(|d| d.serial == serial)
-        .map(|d| d.state)
+    if let Ok(text) = host_request("host:devices") {
+        if let Some(state) = parse_devices(&text)
+            .into_iter()
+            .find(|d| d.serial == serial)
+            .map(|d| d.state)
+        {
+            return Some(state);
+        }
+    }
+
+    // Fallback: ask adb directly (hidden console). `get-state` reports
+    // device / offline / unauthorized.
+    let mut cmd = adb_command();
+    cmd.args(["-s", serial, "get-state"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = cmd.output().ok()?;
+    let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        text = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    }
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
 }
 
 /// Wait until the device reports `device` (authorized). Android shows its USB
 /// debugging prompt the first time adb talks to an unauthorized device.
-fn wait_authorized(
+/// Human-readable guidance for a non-ready device state.
+fn state_hint(state: &str) -> String {
+    match state {
+        "unauthorized" => {
+            "设备未授权：请在手机上点击「允许 USB 调试」并勾选「一律允许」".to_string()
+        }
+        "offline" => "设备离线：请重新插拔 USB 数据线".to_string(),
+        "rescue" | "sideload" => format!("设备处于 {state} 模式，无法打开 shell"),
+        "no permissions" | "insufficient permissions" => {
+            "没有访问设备的权限：请把当前用户加入 plugdev 组，或按提示配置 udev 规则".to_string()
+        }
+        other => format!("设备状态：{other}，等待就绪…"),
+    }
+}
+
+/// Wait until the device reports `device` (authorized).
+///
+/// Android shows its USB-debugging prompt the first time adb talks to an
+/// unauthorized device, so waiting is the correct behaviour — but the reason must
+/// reach the UI, otherwise it just looks like "connecting forever".
+async fn wait_authorized(
     serial: &str,
     session_id: &str,
     events: &mpsc::UnboundedSender<SessionEvent>,
 ) -> Result<(), String> {
-    for attempt in 0..120 {
+    // 240 × 500ms = 2 minutes, long enough to walk over to the phone.
+    const ATTEMPTS: u32 = 240;
+    let mut last_state = String::new();
+
+    for attempt in 0..ATTEMPTS {
         match device_state(serial) {
             Some(state) if state == "device" => return Ok(()),
             Some(state) => {
-                let message = if state == "unauthorized" {
-                    "等待设备授权：请在手机上点击「允许 USB 调试」".to_string()
-                } else {
-                    format!("设备状态：{state}，等待就绪…")
-                };
-                let _ = events.send(SessionEvent::Status {
-                    id: session_id.to_string(),
-                    status: SessionStatus::Connecting,
-                    message,
-                });
+                // Only re-announce when the state actually changes.
+                if state != last_state {
+                    last_state = state.clone();
+                    let _ = events.send(SessionEvent::Status {
+                        id: session_id.to_string(),
+                        status: SessionStatus::Connecting,
+                        message: state_hint(&state),
+                    });
+                }
             }
             None => {
                 if attempt == 0 {
-                    return Err(format!("未找到 ADB 设备 {serial}，请检查数据线与 USB 调试"));
+                    return Err(format!(
+                        "未找到 ADB 设备 {serial}：请确认数据线已连接并开启 USB 调试"
+                    ));
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(500));
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    Err("等待设备授权超时，请在手机上允许 USB 调试后重试".to_string())
+
+    Err(if last_state.is_empty() {
+        "等待设备就绪超时：请重新插拔设备后重试".to_string()
+    } else {
+        format!("等待设备就绪超时（当前状态：{last_state}）：{}", state_hint(&last_state))
+    })
 }
 
 /// Drive an `adb shell` session until the shell exits.
@@ -282,8 +334,15 @@ pub async fn run_adb_session(
         return;
     }
 
+    // Tell the UI which device we are waiting for (the overlay shows this).
+    let _ = events.send(SessionEvent::Status {
+        id: session_id.clone(),
+        status: SessionStatus::Connecting,
+        message: format!("正在连接 ADB 设备 {serial}…"),
+    });
+
     // Trigger / wait for the on-device authorization prompt.
-    if let Err(message) = wait_authorized(&serial, &session_id, &events) {
+    if let Err(message) = wait_authorized(&serial, &session_id, &events).await {
         let _ = events.send(SessionEvent::Status {
             id: session_id.clone(),
             status: SessionStatus::Error,
@@ -293,7 +352,9 @@ pub async fn run_adb_session(
     }
 
     let mut cmd = adb_command();
-    cmd.args(["-s", &serial, "shell"])
+    // `-t` forces a PTY on the device: without it the remote shell is
+    // non-interactive, so keystrokes are not echoed and prompts never appear.
+    cmd.args(["-s", &serial, "shell", "-t"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
