@@ -1,0 +1,20 @@
+[package]
+name = "ssh-link-native"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "ssh-link 原生桌面端（egui，不依赖 webview）"
+
+[[bin]]
+name = "ssh-link-native"
+path = "src/main.rs"
+
+[dependencies]
+ssh-link-core = { path = "../../crates/core" }
+# 只依赖 eframe，并通过 eframe::egui 使用 egui，避免两份 egui 版本不一致。
+eframe = "0.29"
+vt100 = "0.15"
+tokio = { workspace = true }

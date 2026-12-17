@@ -40,7 +40,8 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            build-essential curl wget file libudev-dev
+            build-essential curl wget file libudev-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: 检查格式
         run: cargo fmt --all -- --check
@@ -72,7 +73,8 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            build-essential curl wget file libudev-dev
+            build-essential curl wget file libudev-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: 运行单元测试
         run: cargo test --workspace --all-targets
@@ -148,7 +150,8 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            build-essential curl wget file libudev-dev
+            build-essential curl wget file libudev-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - uses: pnpm/action-setup@v4
         with:
