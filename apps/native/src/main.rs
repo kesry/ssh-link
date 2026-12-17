@@ -2285,10 +2285,8 @@ impl App {
         );
         ui.add(egui::TextEdit::singleline(&mut self.files.local_path).desired_width(f32::INFINITY));
         ui.horizontal(|ui| {
-            let up = egui::Button::new(
-                egui::RichText::new("上传").size(12.0).color(theme::text()),
-            )
-            .fill(theme::accent());
+            let up = egui::Button::new(egui::RichText::new("上传").size(12.0).color(theme::text()))
+                .fill(theme::accent());
             if ui.add(up).clicked() {
                 self.sftp_upload();
             }
@@ -2401,10 +2399,9 @@ impl App {
 
             ui.separator();
             ui.horizontal(|ui| {
-                let ok = egui::Button::new(
-                    egui::RichText::new("保存").size(12.0).color(theme::text()),
-                )
-                .fill(theme::accent());
+                let ok =
+                    egui::Button::new(egui::RichText::new("保存").size(12.0).color(theme::text()))
+                        .fill(theme::accent());
                 if ui.add(ok).clicked() {
                     match editor.to_host() {
                         Ok(host) => save = Some(host),
