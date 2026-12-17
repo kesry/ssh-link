@@ -1167,10 +1167,7 @@ impl App {
                         .color(theme::text_dim()),
                 );
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.data_dir_new)
-                            .desired_width(240.0),
-                    );
+                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(240.0));
                     if ui.button("浏览…").clicked() {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
@@ -1205,7 +1202,9 @@ impl App {
 
                 ui.add_space(16.0);
                 let submit = egui::Button::new(
-                    egui::RichText::new("完成初始化").size(12.5).color(theme::text()),
+                    egui::RichText::new("完成初始化")
+                        .size(12.5)
+                        .color(theme::text()),
                 )
                 .fill(theme::accent());
                 if ui.add_sized([336.0, 30.0], submit).clicked() {
@@ -1246,10 +1245,9 @@ impl App {
                 );
                 let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 ui.add_space(12.0);
-                let submit = egui::Button::new(
-                    egui::RichText::new("解锁").size(12.5).color(theme::text()),
-                )
-                .fill(theme::accent());
+                let submit =
+                    egui::Button::new(egui::RichText::new("解锁").size(12.5).color(theme::text()))
+                        .fill(theme::accent());
                 let clicked = ui.add_sized([336.0, 30.0], submit).clicked();
                 if entered || clicked {
                     self.try_unlock();
@@ -2085,11 +2083,7 @@ impl App {
                     ui,
                     "内存",
                     m.mem_percent,
-                    &format!(
-                        "{} / {}",
-                        human_bytes(m.mem_used),
-                        human_bytes(m.mem_total)
-                    ),
+                    &format!("{} / {}", human_bytes(m.mem_used), human_bytes(m.mem_total)),
                 );
                 ui.add_space(6.0);
                 meter(
@@ -2114,17 +2108,17 @@ impl App {
                     .size(11.5),
                 );
                 ui.add_space(4.0);
-            for iface in m.net.iter().take(6) {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "  {}  ↑ {}/s  ↓ {}/s",
-                        iface.name,
-                        human_bytes(iface.tx_rate as u64),
-                        human_bytes(iface.rx_rate as u64)
-                    ))
-                    .weak(),
-                );
-            }
+                for iface in m.net.iter().take(6) {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "  {}  ↑ {}/s  ↓ {}/s",
+                            iface.name,
+                            human_bytes(iface.tx_rate as u64),
+                            human_bytes(iface.rx_rate as u64)
+                        ))
+                        .weak(),
+                    );
+                }
             });
             ui.separator();
             ui.label(format!("进程 {} 个", m.processes.len()));
