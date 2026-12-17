@@ -151,6 +151,19 @@ export function SettingsDialog() {
     }
   };
 
+  /** 安装命令行工具，并提示用法。 */
+  const installCli = async () => {
+    try {
+      const path = await api.cliInstall();
+      await themedAlert(
+        "命令行工具",
+        `已安装：${path}\n\n用法与 ssh 相同：\n  ssh-link root@10.0.0.5\n  ssh-link root@10.0.0.5 -p 2222 -i ~/.ssh/id_ed25519\n\n如果提示找不到命令，请把 ~/.local/bin 加入 PATH 后重开终端。`,
+      );
+    } catch (e) {
+      void themedAlert("命令行工具", `安装失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   /** Open the release page in the system browser. */
   const openDownloadPage = async () => {
     const url = update?.url || `${PROJECT_URL}/releases/latest`;
@@ -384,6 +397,9 @@ export function SettingsDialog() {
                   </button>
                   <button className="btn ghost" onClick={() => void openDownloadPage()}>
                     下载页面
+                  </button>
+                  <button className="btn ghost" onClick={() => void installCli()}>
+                    安装命令行
                   </button>
                 </div>
               </div>

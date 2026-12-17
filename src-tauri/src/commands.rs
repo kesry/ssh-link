@@ -625,3 +625,62 @@ fn spawn_opener(url: &str) -> std::io::Result<()> {
     std::process::Command::new("xdg-open").arg(url).spawn()?;
     Ok(())
 }
+
+// --- 命令行工具 ------------------------------------------------------------
+
+/// Absolute path of the executable that should be launched by the CLI shim.
+///
+/// For an AppImage the real binary lives in a temporary squashfs mount, so the
+/// shim must point at the AppImage itself (exposed as `$APPIMAGE`).
+fn launcher_path() -> Result<std::path::PathBuf, String> {
+    if let Ok(appimage) = std::env::var("APPIMAGE") {
+        if !appimage.trim().is_empty() {
+            return Ok(std::path::PathBuf::from(appimage));
+        }
+    }
+    std::env::current_exe().map_err(|e| format!("无法定位程序路径：{e}"))
+}
+
+/// 安装 `ssh-link` 命令行：
+///
+/// * Linux / macOS —— 在 `~/.local/bin` 写一个 shim 脚本；
+/// * Windows —— 在 `%LOCALAPPDATA%\Microsoft\WindowsApps` 写一个 `.cmd`（该目录
+///   默认在用户 PATH 中）。
+///
+/// 返回值是安装后的命令名称/路径，供界面提示。
+#[cfg(unix)]
+#[tauri::command]
+pub fn cli_install() -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let exe = launcher_path()?;
+    let home = std::env::var("HOME").map_err(|_| "找不到 HOME 目录".to_string())?;
+    let bin = std::path::Path::new(&home).join(".local").join("bin");
+    std::fs::create_dir_all(&bin).map_err(|e| format!("创建目录失败：{e}"))?;
+
+    let target = bin.join("ssh-link");
+    let script = format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", exe.display());
+    std::fs::write(&target, script).map_err(|e| format!("写入脚本失败：{e}"))?;
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("设置权限失败：{e}"))?;
+
+    Ok(target.display().to_string())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub fn cli_install() -> Result<String, String> {
+    let exe = launcher_path()?;
+    let base = std::env::var("LOCALAPPDATA").map_err(|_| "找不到 LOCALAPPDATA".to_string())?;
+    // This folder is on the user PATH by default on Windows 10/11.
+    let dir = std::path::Path::new(&base)
+        .join("Microsoft")
+        .join("WindowsApps");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败：{e}"))?;
+
+    let target = dir.join("ssh-link.cmd");
+    let script = format!("@echo off\r\n\"{}\" %*\r\n", exe.display());
+    std::fs::write(&target, script).map_err(|e| format!("写入脚本失败：{e}"))?;
+
+    Ok(target.display().to_string())
+}

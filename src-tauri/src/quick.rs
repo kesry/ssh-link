@@ -23,6 +23,9 @@ pub struct QuickConnect {
     /// Only kept in memory for the lifetime of the session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
+    /// Private key file passed with `-i` (public-key authentication).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default)]
@@ -123,6 +126,7 @@ pub fn parse_url(raw: &str) -> Option<QuickConnect> {
         port: default_port(),
         username: String::new(),
         password: None,
+        key_path: None,
         title: None,
         terminal: String::new(),
     };
@@ -204,10 +208,12 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
         port: default_port(),
         username: String::new(),
         password: None,
+        key_path: None,
         title: None,
         terminal: String::new(),
     };
     let mut seen_any = false;
+    let mut positional_only = false;
 
     /// Value following a flag, advancing the cursor.
     fn value_at(args: &[String], i: &mut usize) -> Option<String> {
@@ -215,23 +221,41 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
         args.get(*i).cloned()
     }
 
+    /// Take `[user@]host` into the request.
+    fn take_target(req: &mut QuickConnect, value: &str) {
+        match value.rsplit_once('@') {
+            Some((u, h)) => {
+                req.username = u.to_string();
+                req.host = h.to_string();
+            }
+            None => req.host = value.to_string(),
+        }
+    }
+
     let mut i = 0;
     while i < args.len() {
         let arg = args[i].clone();
+
+        // Everything after `--` is positional.
+        if positional_only {
+            if req.host.is_empty() {
+                take_target(&mut req, &arg);
+                seen_any = true;
+            }
+            i += 1;
+            continue;
+        }
+
         match arg.as_str() {
+            "--" => positional_only = true,
+            // PuTTY-style entry points.
             "-ssh" | "--ssh" | "-host" => {
                 if let Some(v) = value_at(args, &mut i) {
-                    // PuTTY allows `user@host` here.
-                    match v.rsplit_once('@') {
-                        Some((u, h)) => {
-                            req.username = u.to_string();
-                            req.host = h.to_string();
-                        }
-                        None => req.host = v,
-                    }
+                    take_target(&mut req, &v);
                     seen_any = true;
                 }
             }
+            // ssh uses -p for the port; PuTTY uses -P. Accept both.
             "-P" | "-p" | "--port" => {
                 if let Some(v) = value_at(args, &mut i) {
                     if let Ok(p) = v.parse::<u16>() {
@@ -245,6 +269,15 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
                     seen_any = true;
                 }
             }
+            // ssh identity file.
+            "-i" | "--identity" | "--identity-file" => {
+                if let Some(v) = value_at(args, &mut i) {
+                    if !v.trim().is_empty() {
+                        req.key_path = Some(v);
+                        seen_any = true;
+                    }
+                }
+            }
             "-pw" | "--password" => {
                 if let Some(v) = value_at(args, &mut i) {
                     req.password = Some(v);
@@ -256,16 +289,19 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
                     req.title = Some(v);
                 }
             }
+            // Options we accept but ignore, together with their value.
+            "-o" | "--option" | "-F" | "-J" | "-E" | "-b" | "-c" | "-D" | "-L" | "-R" | "-W"
+            | "-e" | "-m" | "-O" | "-Q" | "-S" | "-w" => {
+                let _ = value_at(args, &mut i);
+            }
+            // Boolean ssh flags we accept but ignore.
+            "-v" | "-vv" | "-vvv" | "-q" | "-N" | "-T" | "-t" | "-A" | "-a" | "-X" | "-x"
+            | "-Y" | "-y" | "-C" | "-4" | "-6" | "-K" | "-f" | "-n" | "-G" | "-k" | "-s" => {}
             _ => {
-                // Bare `user@host` or `host`.
+                // First bare argument is [user@]host; later ones are a remote
+                // command, which we ignore.
                 if !arg.starts_with('-') && req.host.is_empty() {
-                    match arg.rsplit_once('@') {
-                        Some((u, h)) => {
-                            req.username = u.to_string();
-                            req.host = h.to_string();
-                        }
-                        None => req.host = arg.to_string(),
-                    }
+                    take_target(&mut req, &arg);
                     seen_any = true;
                 }
             }
@@ -325,6 +361,30 @@ mod tests {
     }
 
     #[test]
+    fn parses_ssh_style_cli() {
+        let args: Vec<String> = ["admin@10.1.2.3", "-p", "2200", "-i", "/home/me/.ssh/id_ed25519"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let req = parse_args(&args).unwrap();
+        assert_eq!(req.host, "10.1.2.3");
+        assert_eq!(req.port, 2200);
+        assert_eq!(req.username, "admin");
+        assert_eq!(req.key_path.as_deref(), Some("/home/me/.ssh/id_ed25519"));
+    }
+
+    #[test]
+    fn ignores_unknown_ssh_flags_and_remote_command() {
+        let args: Vec<String> = ["-o", "StrictHostKeyChecking=no", "-4", "root@h", "uptime"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let req = parse_args(&args).unwrap();
+        assert_eq!(req.host, "h");
+        assert_eq!(req.username, "root");
+    }
+
+    #[test]
     fn rejects_non_ssh_urls() {
         assert!(parse_url("https://example.com").is_none());
         assert!(parse_url("not a url").is_none());
@@ -366,11 +426,16 @@ impl QuickConnect {
     /// to the store, so quick connections leave no trace on disk.
     pub fn to_host_config(&self) -> ssh_link_core::HostConfig {
         use ssh_link_core::{AuthMethod, ConnectionKind, HostConfig};
-        let auth = match &self.password {
-            Some(password) => AuthMethod::Password {
+        // `-i` wins over a password: that is what the user asked for.
+        let auth = match (&self.key_path, &self.password) {
+            (Some(key_path), _) => AuthMethod::PrivateKey {
+                key_path: key_path.clone(),
+                passphrase: None,
+            },
+            (None, Some(password)) => AuthMethod::Password {
                 password: password.clone(),
             },
-            None => AuthMethod::Agent,
+            (None, None) => AuthMethod::Agent,
         };
         HostConfig {
             id: format!("quick-{}", uuid::Uuid::new_v4()),

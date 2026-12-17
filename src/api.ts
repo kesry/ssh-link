@@ -71,6 +71,9 @@ export const api = {
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
   mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),
 
+  /** 安装 ssh-link 命令行（shim 脚本）。返回安装后的路径。 */
+  cliInstall: () => invoke<string>("cli_install"),
+
   /** Open a http(s) URL in the system browser. */
   openExternal: (url: string) => invoke<void>("open_external_url", { url }),
 

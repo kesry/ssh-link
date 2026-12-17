@@ -124,7 +124,19 @@ function defaultVisible(r: LsblkRow): boolean {
 }
 
 export function SystemPanel() {
-  const m = useStore((s) => s.metrics);
+  const raw = useStore((s) => s.metrics);
+  /**
+   * 只有当前标签处于「已连接」时才展示系统信息。
+   * 仅凭 metrics 是否为空不够：会话退出后后端可能仍返回一份字段为空的快照，
+   * 卡片就会留下「— / 0%」的残影，而不是像左侧目录那样回到「等待连接」。
+   */
+  const live = useStore((s) => {
+    const id = s.activeId;
+    if (!id) return false;
+    const session = s.sessions.find((x) => x.id === id);
+    return session?.status === "connected";
+  });
+  const m = live ? raw : null;
   const [netIface, setNetIface] = useState("");
   const [overrides, setOverrides] = useState<Record<string, boolean>>(() => readPartOverrides());
   const partsPop = useAnchoredPopover<HTMLButtonElement>();

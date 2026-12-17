@@ -169,6 +169,7 @@ pub fn run() {
             commands::tunnel_start,
             commands::tunnel_stop,
             commands::open_external_url,
+            commands::cli_install,
             commands::quick_request,
             commands::quick_connect,
             commands::mcp_authorize,
