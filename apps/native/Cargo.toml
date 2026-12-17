@@ -17,4 +17,5 @@ ssh-link-core = { path = "../../crates/core" }
 # 只依赖 eframe，并通过 eframe::egui 使用 egui，避免两份 egui 版本不一致。
 eframe = "0.29"
 vt100 = "0.15"
+base64 = { workspace = true }
 tokio = { workspace = true }

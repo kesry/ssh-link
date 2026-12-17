@@ -4,12 +4,14 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use ssh_link_core::{
     FileEntry, HostConfig, Metrics, SessionInfo, SessionManager, SettingsView, Store,
 };
+use std::sync::Arc;
+
 use tauri::State;
 
 // --- settings --------------------------------------------------------------
 
 #[tauri::command]
-pub fn get_settings(store: State<'_, Store>) -> SettingsView {
+pub fn get_settings(store: State<'_, Arc<Store>>) -> SettingsView {
     store.settings_view()
 }
 
@@ -30,7 +32,7 @@ pub struct PasswordState {
 }
 
 #[tauri::command]
-pub fn password_state(store: State<'_, Store>) -> PasswordState {
+pub fn password_state(store: State<'_, Arc<Store>>) -> PasswordState {
     PasswordState {
         has_password: store.has_password(),
         locked: store.is_locked(),
@@ -40,7 +42,7 @@ pub fn password_state(store: State<'_, Store>) -> PasswordState {
 #[tauri::command]
 pub fn set_password(
     app: tauri::AppHandle,
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     password: String,
 ) -> Result<(), String> {
     use tauri::Manager;
@@ -65,13 +67,13 @@ pub fn set_password(
 }
 
 #[tauri::command]
-pub fn unlock_hosts(store: State<'_, Store>, password: String) -> Result<bool, String> {
+pub fn unlock_hosts(store: State<'_, Arc<Store>>, password: String) -> Result<bool, String> {
     store.unlock(&password).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn save_settings(
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     settings: SettingsView,
 ) -> Result<SettingsView, String> {
     store.save_settings(settings).map_err(|e| e.to_string())
@@ -85,22 +87,22 @@ pub async fn test_connection(host: HostConfig) -> Result<String, String> {
 // --- saved hosts -----------------------------------------------------------
 
 #[tauri::command]
-pub fn list_hosts(store: State<'_, Store>) -> Result<Vec<HostConfig>, String> {
+pub fn list_hosts(store: State<'_, Arc<Store>>) -> Result<Vec<HostConfig>, String> {
     store.load_hosts().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn save_host(store: State<'_, Store>, host: HostConfig) -> Result<HostConfig, String> {
+pub fn save_host(store: State<'_, Arc<Store>>, host: HostConfig) -> Result<HostConfig, String> {
     store.upsert(host).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn delete_host(store: State<'_, Store>, id: String) -> Result<bool, String> {
+pub fn delete_host(store: State<'_, Arc<Store>>, id: String) -> Result<bool, String> {
     store.delete(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn import_hosts(store: State<'_, Store>, json: String) -> Result<usize, String> {
+pub fn import_hosts(store: State<'_, Arc<Store>>, json: String) -> Result<usize, String> {
     let mut hosts: Vec<HostConfig> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
     Store::normalize(&mut hosts);
     let count = hosts.len();
@@ -109,7 +111,7 @@ pub fn import_hosts(store: State<'_, Store>, json: String) -> Result<usize, Stri
 }
 
 #[tauri::command]
-pub fn export_hosts(store: State<'_, Store>) -> Result<String, String> {
+pub fn export_hosts(store: State<'_, Arc<Store>>) -> Result<String, String> {
     let hosts = store.load_hosts().map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&hosts).map_err(|e| e.to_string())
 }
@@ -119,7 +121,7 @@ pub fn export_hosts(store: State<'_, Store>) -> Result<String, String> {
 #[tauri::command]
 pub fn session_start(
     manager: State<'_, SessionManager>,
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     host_id: String,
     cols: Option<u32>,
     rows: Option<u32>,
@@ -268,7 +270,7 @@ pub fn list_serial_ports() -> Result<Vec<String>, String> {
 /// File name: `<name>-<uuid>.cast`; returns the absolute path.
 #[tauri::command]
 pub fn save_recording(
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     content: String,
     name: String,
 ) -> Result<String, String> {
@@ -311,7 +313,7 @@ pub struct RecordingInfo {
 
 /// List recorded sessions from `<data_dir>/session/`, newest first.
 #[tauri::command]
-pub fn list_recordings(store: State<'_, Store>) -> Result<Vec<RecordingInfo>, String> {
+pub fn list_recordings(store: State<'_, Arc<Store>>) -> Result<Vec<RecordingInfo>, String> {
     let Some(data_dir) = store.data_dir() else {
         return Ok(Vec::new());
     };
@@ -420,16 +422,15 @@ fn now_ms() -> i64 {
 
 /// Current MCP server state.
 #[tauri::command]
-pub fn mcp_status(store: State<'_, Store>, server: State<'_, crate::mcp::McpServer>) -> McpStatus {
-    mcp_snapshot(&store, &server)
+pub fn mcp_status(store: State<'_, Arc<Store>>, server: State<'_, crate::mcp::McpServer>) -> McpStatus {
+    mcp_snapshot(store.inner(), &server)
 }
 
 /// Issue a new access token valid for the chosen duration. The plaintext is
 /// returned to the caller exactly once; only its hash is persisted.
 #[tauri::command]
 pub fn mcp_authorize(
-    app: tauri::AppHandle,
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     server: State<'_, crate::mcp::McpServer>,
     minutes: i64,
     port: Option<u16>,
@@ -448,10 +449,10 @@ pub fn mcp_authorize(
     // Already switched on → pick the new port / restart right away.
     if enabled {
         server.stop();
-        server.start(app, port)?;
+        server.start(store.inner().clone(), port)?;
     }
     Ok(McpTokenIssued {
-        status: mcp_snapshot(&store, &server),
+        status: mcp_snapshot(store.inner(), &server),
         token,
     })
 }
@@ -459,33 +460,32 @@ pub fn mcp_authorize(
 /// Switch the MCP service on or off (independent of the access token).
 #[tauri::command]
 pub fn mcp_start(
-    app: tauri::AppHandle,
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     server: State<'_, crate::mcp::McpServer>,
     enabled: Option<bool>,
 ) -> Result<McpStatus, String> {
     let mut view = store.settings_view();
     view.mcp_enabled = enabled.unwrap_or(true);
     if view.mcp_enabled {
-        server.start(app, view.mcp_port)?;
+        server.start(store.inner().clone(), view.mcp_port)?;
     } else {
         server.stop();
     }
     store.save_settings(view).map_err(|e| e.to_string())?;
-    Ok(mcp_snapshot(&store, &server))
+    Ok(mcp_snapshot(store.inner(), &server))
 }
 
 /// Switch the service off. The access token is left alone.
 #[tauri::command]
 pub fn mcp_stop(
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     server: State<'_, crate::mcp::McpServer>,
 ) -> Result<McpStatus, String> {
     server.stop();
     let mut view = store.settings_view();
     view.mcp_enabled = false;
     store.save_settings(view).map_err(|e| e.to_string())?;
-    Ok(mcp_snapshot(&store, &server))
+    Ok(mcp_snapshot(store.inner(), &server))
 }
 
 // --- ADB -------------------------------------------------------------------
@@ -499,14 +499,14 @@ pub fn list_adb_devices() -> Vec<ssh_link_core::AdbDevice> {
 /// Revoke the access token immediately (the service switch is left as is).
 #[tauri::command]
 pub fn mcp_revoke(
-    store: State<'_, Store>,
+    store: State<'_, Arc<Store>>,
     server: State<'_, crate::mcp::McpServer>,
 ) -> Result<McpStatus, String> {
     let mut view = store.settings_view();
     view.mcp_authorized_until = 0;
     view.mcp_token_hash = String::new();
     store.save_settings(view).map_err(|e| e.to_string())?;
-    Ok(mcp_snapshot(&store, &server))
+    Ok(mcp_snapshot(store.inner(), &server))
 }
 
 // --- SSH 隧道 (port forwarding) --------------------------------------------
