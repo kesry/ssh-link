@@ -362,10 +362,16 @@ mod tests {
 
     #[test]
     fn parses_ssh_style_cli() {
-        let args: Vec<String> = ["admin@10.1.2.3", "-p", "2200", "-i", "/home/me/.ssh/id_ed25519"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let args: Vec<String> = [
+            "admin@10.1.2.3",
+            "-p",
+            "2200",
+            "-i",
+            "/home/me/.ssh/id_ed25519",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let req = parse_args(&args).unwrap();
         assert_eq!(req.host, "10.1.2.3");
         assert_eq!(req.port, 2200);
