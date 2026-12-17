@@ -157,13 +157,16 @@ jobs:
           - os: ubuntu-24.04
             artifact: native-linux-x86_64
             bin: target/release/ssh-link-native
+            out: ssh-link-native-linux-x86_64
           - os: windows-latest
             artifact: native-windows-x86_64
             bin: target/release/ssh-link-native.exe
+            out: ssh-link-native-windows-x86_64.exe
           # Windows on ARM：GitHub 提供的原生 arm64 Windows runner。
           - os: windows-11-arm
             artifact: native-windows-aarch64
             bin: target/release/ssh-link-native.exe
+            out: ssh-link-native-windows-aarch64.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -187,11 +190,26 @@ jobs:
       - name: 构建原生桌面端
         run: cargo build -p ssh-link-native --release
 
+      # 两个 Windows 构建产出同名 ssh-link-native.exe，发布时会互相覆盖，
+      # 因此先重命名成带平台后缀的文件。
+      - name: 重命名产物 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          cp "${{ matrix.bin }}" "dist/${{ matrix.out }}"
+
+      - name: 重命名产物 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "${{ matrix.bin }}" "dist/${{ matrix.out }}"
+
       - name: 上传原生桌面端
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.bin }}
+          path: dist/*
           if-no-files-found: error
 
   release:
