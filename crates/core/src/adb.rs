@@ -313,7 +313,10 @@ async fn wait_authorized(
     Err(if last_state.is_empty() {
         "等待设备就绪超时：请重新插拔设备后重试".to_string()
     } else {
-        format!("等待设备就绪超时（当前状态：{last_state}）：{}", state_hint(&last_state))
+        format!(
+            "等待设备就绪超时（当前状态：{last_state}）：{}",
+            state_hint(&last_state)
+        )
     })
 }
 
