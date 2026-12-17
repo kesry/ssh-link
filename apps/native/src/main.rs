@@ -21,6 +21,89 @@ use tokio::sync::mpsc;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
+/// 与 Web 版 src/styles.css 完全对应的设计令牌（深色）。
+#[allow(dead_code)]
+mod theme {
+    use eframe::egui::Color32;
+
+    // 基础色板（dark）
+    pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0e, 0x13);
+    pub const ELEV: Color32 = Color32::from_rgb(0x12, 0x16, 0x1c);
+    pub const ELEV2: Color32 = Color32::from_rgb(0x1a, 0x1f, 0x26);
+    pub const PANEL: Color32 = Color32::from_rgb(0x0f, 0x13, 0x19);
+    pub const BORDER: Color32 = Color32::from_rgb(0x2a, 0x30, 0x38);
+    pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x1e, 0x24, 0x2b);
+    pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xed, 0xf3);
+    pub const TEXT_DIM: Color32 = Color32::from_rgb(0x8b, 0x94, 0x9e);
+    pub const ACCENT: Color32 = Color32::from_rgb(0x2f, 0x81, 0xf7);
+    pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x4b, 0x93, 0xff);
+    /// --accent-soft: rgba(47,129,247,0.12) 叠在 --bg 上的近似值
+    pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x18, 0x1f, 0x2b);
+    pub const DANGER: Color32 = Color32::from_rgb(0xf8, 0x51, 0x49);
+    pub const GREEN: Color32 = Color32::from_rgb(0x3f, 0xb9, 0x50);
+    pub const YELLOW: Color32 = Color32::from_rgb(0xd2, 0x99, 0x22);
+
+    /// --radius: 10px（卡片 / 弹窗）；控件沿用较小的 8px。
+    pub const RADIUS: f32 = 10.0;
+    pub const RADIUS_CTRL: f32 = 8.0;
+}
+
+/// 应用深色主题与紧凑间距，尽量贴近 Web 版观感。
+fn apply_style(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+    style.visuals = egui::Visuals::dark();
+    let v = &mut style.visuals;
+    v.panel_fill = theme::BG;
+    v.window_fill = theme::ELEV;
+    v.extreme_bg_color = theme::BG;
+    v.faint_bg_color = theme::ELEV2;
+    v.override_text_color = Some(theme::TEXT);
+    v.window_stroke = egui::Stroke::new(1.0, theme::BORDER);
+    v.widgets.noninteractive.bg_fill = theme::ELEV;
+    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, theme::BORDER);
+    v.widgets.inactive.bg_fill = theme::ELEV2;
+    v.widgets.inactive.weak_bg_fill = theme::ELEV2;
+    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, theme::BORDER);
+    v.widgets.hovered.bg_fill = theme::BORDER;
+    v.widgets.hovered.weak_bg_fill = theme::BORDER;
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, theme::ACCENT);
+    v.widgets.active.bg_fill = theme::ACCENT_HOVER;
+    v.widgets.active.weak_bg_fill = theme::ACCENT_HOVER;
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, theme::ACCENT);
+    v.selection.bg_fill = theme::ACCENT_SOFT;
+    v.selection.stroke = egui::Stroke::new(1.0, theme::ACCENT);
+    for rounding in [
+        &mut v.widgets.noninteractive.rounding,
+        &mut v.widgets.inactive.rounding,
+        &mut v.widgets.hovered.rounding,
+        &mut v.widgets.active.rounding,
+        &mut v.widgets.open.rounding,
+    ] {
+        *rounding = egui::Rounding::same(theme::RADIUS_CTRL);
+    }
+
+    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+    style.spacing.button_padding = egui::vec2(8.0, 3.0);
+    style.spacing.window_margin = egui::Margin::same(10.0);
+    style.text_styles.insert(
+        egui::TextStyle::Body,
+        egui::FontId::proportional(13.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Button,
+        egui::FontId::proportional(12.5),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Heading,
+        egui::FontId::proportional(14.0),
+    );
+    style.text_styles.insert(
+        egui::TextStyle::Small,
+        egui::FontId::proportional(11.5),
+    );
+    ctx.set_style(style);
+}
+
 // ---------------------------------------------------------------------------
 // 会话与录屏
 // ---------------------------------------------------------------------------
@@ -300,6 +383,82 @@ impl Default for McpUi {
     }
 }
 
+/// 「浏览…」选中的目标字段。
+#[derive(PartialEq, Clone, Copy)]
+enum DirTarget {
+    Setup,
+    Settings,
+}
+
+/// 内置目录选择器（不依赖系统原生对话框）。
+struct DirPicker {
+    target: DirTarget,
+    path: PathBuf,
+    dirs: Vec<PathBuf>,
+    error: String,
+}
+
+impl DirPicker {
+    fn new(target: DirTarget, start: PathBuf) -> Self {
+        let mut picker = Self {
+            target,
+            path: start,
+            dirs: Vec::new(),
+            error: String::new(),
+        };
+        picker.reload();
+        picker
+    }
+
+    fn reload(&mut self) {
+        self.dirs.clear();
+        self.error.clear();
+        match std::fs::read_dir(&self.path) {
+            Ok(entries) => {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        self.dirs.push(path);
+                    }
+                }
+                self.dirs.sort();
+            }
+            Err(e) => self.error = format!("无法读取目录：{e}"),
+        }
+    }
+
+    fn navigate(&mut self, path: PathBuf) {
+        self.path = path;
+        self.reload();
+    }
+
+    fn go_up(&mut self) {
+        if let Some(parent) = self.path.parent() {
+            let parent = parent.to_path_buf();
+            self.navigate(parent);
+        }
+    }
+}
+
+/// Windows 下的盘符列表（其它平台为空）。
+fn drive_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut roots = Vec::new();
+        for letter in b'A'..=b'Z' {
+            let root = PathBuf::from(format!("{}:\\", letter as char));
+            if root.exists() {
+                roots.push(root);
+            }
+        }
+        return roots;
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum RightTab {
     None,
@@ -349,8 +508,12 @@ struct App {
 
     show_settings: bool,
     data_dir_input: String,
+    /// 非空时显示目录选择器窗口。
+    dir_picker: Option<DirPicker>,
     status_line: String,
     right_tab: RightTab,
+    /// 底部命令栏的输入。
+    cmd_input: String,
 }
 
 impl App {
@@ -411,8 +574,10 @@ impl App {
             adb_devices: Vec::new(),
             show_settings: false,
             data_dir_input: view.data_dir.clone().unwrap_or_default(),
+            dir_picker: None,
             status_line: String::new(),
             right_tab: RightTab::None,
+            cmd_input: String::new(),
         };
         if !app.locked && !app.needs_setup {
             app.reload_hosts();
@@ -1034,7 +1199,13 @@ impl App {
                 ui.add_space(14.0);
 
                 ui.label("数据保存位置");
-                ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(360.0));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(300.0));
+                    if ui.button("浏览…").clicked() {
+                        let start = PathBuf::from(self.data_dir_new.trim());
+                        self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
+                    }
+                });
                 ui.add_space(10.0);
                 ui.label("主密码（至少 4 位）");
                 ui.add(
@@ -1099,90 +1270,276 @@ impl App {
         });
     }
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
+    /// 顶部标题栏（自绘：拖拽 / 最小化 / 最大化 / 关闭）。
+    fn title_bar(&mut self, ui: &mut egui::Ui) {
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, theme::ELEV);
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            egui::Stroke::new(1.0, theme::BORDER),
+        );
+
+        ui.horizontal_centered(|ui| {
+            ui.add_space(2.0);
+            // 可拖拽区域：logo + 名称 + 副标题
+            let drag = ui
+                .horizontal(|ui| {
+                    ui.label(egui::RichText::new("⚡").size(15.0).color(theme::ACCENT));
+                    ui.label(
+                        egui::RichText::new("SSH LINK")
+                            .strong()
+                            .size(13.5)
+                            .color(theme::TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new("VPS 远程终端 · 串口")
+                            .size(11.5)
+                            .color(theme::TEXT_DIM),
+                    );
+                })
+                .response
+                .interact(egui::Sense::click_and_drag());
+
+            if drag.drag_started() || drag.dragged() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            if drag.double_clicked() {
+                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(2.0);
+                if window_button(ui, "✕", "关闭", theme::DANGER).clicked() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                if window_button(ui, if maximized { "❐" } else { "□" }, "最大化", theme::TEXT).clicked()
+                {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+                if window_button(ui, "—", "最小化", theme::TEXT).clicked() {
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Minimize(true));
+                }
+                ui.add_space(6.0);
+                if ui.button("⚙").on_hover_text("设置").clicked() {
+                    self.show_settings = !self.show_settings;
+                }
+                ui.label(
+                    egui::RichText::new(env!("CARGO_PKG_VERSION"))
+                        .size(11.0)
+                        .color(theme::TEXT_DIM),
+                );
+            });
+        });
+    }
+
+    /// 会话标签栏 + 右侧工具条。
+    fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let connected = self
             .active
             .as_ref()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.horizontal(|ui| {
-            ui.heading("SSH LINK");
-            ui.separator();
-            if ui.button("新建主机").clicked() {
-                self.editor = Some(HostEditor::blank());
-            }
-            if ui.button("重新加载").clicked() {
-                self.reload_hosts();
-            }
-            if ui.button("设置").clicked() {
-                self.show_settings = !self.show_settings;
-            }
-            ui.separator();
-            if ui
-                .selectable_label(self.right_tab == RightTab::System, "系统")
-                .clicked()
-            {
-                self.right_tab = if self.right_tab == RightTab::System {
-                    RightTab::None
-                } else {
-                    RightTab::System
-                };
-                self.refresh_metrics_if_needed();
-            }
-            if ui
-                .selectable_label(self.right_tab == RightTab::Files, "文件")
-                .clicked()
-            {
-                self.right_tab = if self.right_tab == RightTab::Files {
-                    RightTab::None
-                } else {
-                    RightTab::Files
-                };
-                if self.files.entries.is_empty() {
-                    self.refresh_files();
+        let recording = self
+            .active
+            .as_ref()
+            .map(|t| t.recording.is_some())
+            .unwrap_or(false);
+
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            ui.max_rect().bottom() - 0.5,
+            egui::Stroke::new(1.0, theme::BORDER),
+        );
+
+        ui.horizontal_centered(|ui| {
+            ui.add_space(4.0);
+            match self.active.as_ref() {
+                Some(term) => {
+                    let name = term.name.clone();
+                    let status = term.status;
+                    let dot = status_color(status);
+                    let resp = egui::Frame::none()
+                        .fill(theme::BG)
+                        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                        .rounding(egui::Rounding {
+                            nw: 6.0,
+                            ne: 6.0,
+                            sw: 0.0,
+                            se: 0.0,
+                        })
+                        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new("●").size(9.0).color(dot));
+                                ui.label(egui::RichText::new(name).size(12.5));
+                            });
+                        })
+                        .response;
+                    if resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if recording {
+                        ui.label(
+                            egui::RichText::new("● 录屏中")
+                                .size(11.0)
+                                .color(theme::DANGER),
+                        );
+                    }
+                }
+                None => {
+                    ui.label(
+                        egui::RichText::new("未连接")
+                            .size(11.5)
+                            .color(theme::TEXT_DIM),
+                    );
                 }
             }
-            if ui.button("隧道").clicked() {
-                self.tunnels_ui.open = !self.tunnels_ui.open;
-                self.refresh_tunnels();
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                if tool_button(ui, "断开", connected).clicked() {
+                    self.disconnect();
+                }
+                if tool_button(ui, if recording { "停止录屏" } else { "录屏" }, connected)
+                    .clicked()
+                {
+                    self.toggle_recording();
+                }
+                ui.separator();
+                if tool_button(ui, "MCP", true).clicked() {
+                    self.mcp_ui.open = !self.mcp_ui.open;
+                    self.mcp_ui.running = self.mcp.is_running();
+                }
+                if tool_button(ui, "ADB", true).clicked() {
+                    self.adb_open = !self.adb_open;
+                    self.refresh_adb();
+                }
+                if tool_button(ui, "隧道", connected).clicked() {
+                    self.tunnels_ui.open = !self.tunnels_ui.open;
+                    self.refresh_tunnels();
+                }
+                let files_on = self.right_tab == RightTab::Files;
+                if tool_button(ui, "文件", connected).clicked() {
+                    self.right_tab = if files_on { RightTab::None } else { RightTab::Files };
+                    if !files_on {
+                        self.refresh_files();
+                    }
+                }
+                let system_on = self.right_tab == RightTab::System;
+                if tool_button(ui, "系统", connected).clicked() {
+                    self.right_tab = if system_on { RightTab::None } else { RightTab::System };
+                    self.refresh_metrics_if_needed();
+                }
+            });
+        });
+    }
+
+    /// 底部命令栏。
+    fn command_bar(&mut self, ui: &mut egui::Ui) {
+        let connected = self
+            .active
+            .as_ref()
+            .map(|t| t.status == SessionStatus::Connected)
+            .unwrap_or(false);
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            ui.max_rect().top() + 0.5,
+            egui::Stroke::new(1.0, theme::BORDER),
+        );
+        ui.horizontal_centered(|ui| {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("$")
+                    .monospace()
+                    .size(12.0)
+                    .color(theme::GREEN),
+            );
+            let hint = if connected {
+                "输入命令，Enter 执行"
+            } else {
+                "连接后可在此输入命令"
+            };
+            let resp = ui.add_enabled(
+                connected,
+                egui::TextEdit::singleline(&mut self.cmd_input)
+                    .hint_text(hint)
+                    .desired_width(f32::INFINITY),
+            );
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if enter {
+                let cmd = self.cmd_input.trim().to_string();
+                self.cmd_input.clear();
+                if !cmd.is_empty() {
+                    self.send_bytes(format!("{cmd}\r").into_bytes());
+                }
+                resp.request_focus();
             }
-            if ui.button("ADB").clicked() {
-                self.adb_open = !self.adb_open;
-                self.refresh_adb();
-            }
-            if ui.button("MCP").clicked() {
-                self.mcp_ui.open = !self.mcp_ui.open;
-                self.mcp_ui.running = self.mcp.is_running();
-            }
-            ui.separator();
-            let recording = self
-                .active
-                .as_ref()
-                .map(|t| t.recording.is_some())
-                .unwrap_or(false);
-            if ui
-                .add_enabled(
-                    connected,
-                    egui::Button::new(if recording { "停止录屏" } else { "录屏" }),
-                )
-                .clicked()
-            {
-                self.toggle_recording();
-            }
-            if ui
-                .add_enabled(connected, egui::Button::new("断开"))
-                .clicked()
-            {
-                self.disconnect();
+        });
+    }
+
+    /// 底部状态栏。
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        ui.horizontal_centered(|ui| {
+            ui.add_space(6.0);
+            let (dot, label) = match self.active.as_ref() {
+                Some(term) => (status_color(term.status), status_text(term.status)),
+                None => (theme::TEXT_DIM, "就绪"),
+            };
+            ui.label(egui::RichText::new("●").size(8.0).color(dot));
+            ui.label(
+                egui::RichText::new(label)
+                    .size(11.5)
+                    .color(theme::TEXT_DIM),
+            );
+            if let Some(term) = self.active.as_ref() {
+                ui.label(
+                    egui::RichText::new("·")
+                        .size(11.5)
+                        .color(theme::TEXT_DIM),
+                );
+                ui.label(
+                    egui::RichText::new(term.name.clone())
+                        .size(11.5)
+                        .color(theme::TEXT_DIM),
+                );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(env!("CARGO_PKG_VERSION")).weak());
+                ui.add_space(6.0);
+                let text = if self.status_line.is_empty() {
+                    "就绪"
+                } else {
+                    self.status_line.as_str()
+                };
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(11.0)
+                        .color(theme::TEXT_DIM),
+                );
             });
         });
     }
 
     fn host_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("主机");
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("主机").strong().size(13.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("＋").on_hover_text("新建主机").clicked() {
+                    self.editor = Some(HostEditor::blank());
+                }
+                if ui.small_button("↻").on_hover_text("重新加载主机").clicked() {
+                    self.reload_hosts();
+                }
+            });
+        });
         ui.separator();
         if !self.hosts_error.is_empty() {
             ui.colored_label(
@@ -1285,22 +1642,8 @@ impl App {
             return;
         };
 
-        let name = term.name.clone();
         let status = term.status;
-        let message = term.message.clone();
-        let recording = term.recording.is_some();
-        ui.horizontal(|ui| {
-            ui.label(name);
-            ui.label(egui::RichText::new(status_text(status)).weak());
-            if recording {
-                ui.colored_label(egui::Color32::from_rgb(248, 81, 73), "● 录屏中");
-            }
-            if !message.is_empty() {
-                ui.label(egui::RichText::new(message).weak());
-            }
-        });
-        ui.separator();
-
+        let hint = term.message.clone();
         let font = egui::FontId::monospace(self.font_size);
         let (char_w, row_h) = ui.ctx().fonts(|f| {
             (
@@ -1362,6 +1705,21 @@ impl App {
                 let pos = origin + egui::vec2(run_start as f32 * char_w, row as f32 * row_h);
                 painter.text(pos, egui::Align2::LEFT_TOP, &run, font.clone(), run_color);
             }
+        }
+
+        if status != SessionStatus::Connected {
+            let text = if hint.is_empty() {
+                status_text(status).to_string()
+            } else {
+                hint
+            };
+            painter.text(
+                response.rect.center(),
+                egui::Align2::CENTER_CENTER,
+                text,
+                egui::FontId::proportional(13.0),
+                theme::TEXT_DIM,
+            );
         }
 
         if self.terminal_focused {
@@ -1877,6 +2235,93 @@ impl App {
         }
     }
 
+    fn dir_picker_window(&mut self, ctx: &egui::Context) {
+        // 先取出，避免与 self 的其它借用冲突；处理完再放回。
+        let Some(mut picker) = self.dir_picker.take() else {
+            return;
+        };
+        let mut open = true;
+        let mut navigate: Option<PathBuf> = None;
+        let mut chosen: Option<PathBuf> = None;
+        let mut close = false;
+        let roots = drive_roots();
+
+        egui::Window::new("选择数据保存位置")
+            .open(&mut open)
+            .resizable(true)
+            .default_width(560.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("↑ 上级").clicked() {
+                        if let Some(parent) = picker.path.parent() {
+                            navigate = Some(parent.to_path_buf());
+                        }
+                    }
+                    ui.label(egui::RichText::new(picker.path.display().to_string()).monospace());
+                });
+
+                if !roots.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        for root in &roots {
+                            let label = root.display().to_string();
+                            if ui.small_button(label).clicked() {
+                                navigate = Some(root.clone());
+                            }
+                        }
+                    });
+                }
+
+                ui.separator();
+                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
+                    if picker.dirs.is_empty() && picker.error.is_empty() {
+                        ui.label(egui::RichText::new("（没有子文件夹）").weak());
+                    }
+                    for dir in &picker.dirs {
+                        let name = dir
+                            .file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| dir.display().to_string());
+                        if ui.selectable_label(false, format!("📁 {name}")).clicked() {
+                            navigate = Some(dir.clone());
+                        }
+                    }
+                    if !picker.error.is_empty() {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 90, 80),
+                            picker.error.as_str(),
+                        );
+                    }
+                });
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("选择此文件夹").clicked() {
+                        chosen = Some(picker.path.clone());
+                        close = true;
+                    }
+                    if ui.button("取消").clicked() {
+                        close = true;
+                    }
+                });
+            });
+
+        if let Some(path) = navigate {
+            picker.navigate(path);
+        }
+        if let Some(path) = chosen {
+            let text = path.display().to_string();
+            match picker.target {
+                DirTarget::Setup => self.data_dir_new = text,
+                DirTarget::Settings => self.data_dir_input = text,
+            }
+        }
+        if close || !open {
+            // 已选择或取消：不再放回。
+        } else {
+            self.dir_picker = Some(picker);
+        }
+    }
+
     fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.show_settings {
             return;
@@ -1889,7 +2334,11 @@ impl App {
             .show(ctx, |ui| {
                 ui.label("数据保存位置（hosts.enc 所在目录）");
                 ui.horizontal(|ui| {
-                    ui.text_edit_singleline(&mut self.data_dir_input);
+                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_input).desired_width(260.0));
+                    if ui.button("浏览…").clicked() {
+                        let start = PathBuf::from(self.data_dir_input.trim());
+                        self.dir_picker = Some(DirPicker::new(DirTarget::Settings, start));
+                    }
                     if ui.button("保存").clicked() {
                         let mut view = self.store.settings_view();
                         let dir = self.data_dir_input.trim().to_string();
@@ -1925,45 +2374,151 @@ impl eframe::App for App {
             return;
         }
 
-        egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            let text = if self.status_line.is_empty() {
-                "就绪".to_string()
-            } else {
-                self.status_line.clone()
-            };
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(text).weak());
-            });
-        });
+        egui::TopBottomPanel::top("title")
+            .exact_height(40.0)
+            .frame(egui::Frame::none().fill(theme::ELEV))
+            .show(ctx, |ui| self.title_bar(ui));
+
+        egui::TopBottomPanel::top("tabs")
+            .exact_height(34.0)
+            .frame(egui::Frame::none().fill(theme::ELEV))
+            .show(ctx, |ui| self.tab_bar(ui));
+
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(26.0)
+            .frame(egui::Frame::none().fill(theme::ELEV))
+            .show(ctx, |ui| self.status_bar(ui));
+
         egui::SidePanel::left("hosts")
             .resizable(true)
-            .default_width(280.0)
+            .default_width(300.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::ELEV)
+                    .inner_margin(egui::Margin::symmetric(8.0, 8.0)),
+            )
             .show(ctx, |ui| self.host_panel(ui));
+
         if self.right_tab != RightTab::None {
             egui::SidePanel::right("right")
                 .resizable(true)
                 .default_width(320.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::ELEV)
+                        .inner_margin(egui::Margin::symmetric(8.0, 8.0)),
+                )
                 .show(ctx, |ui| match self.right_tab {
                     RightTab::System => self.system_panel(ui),
                     RightTab::Files => self.files_panel(ui),
                     RightTab::None => {}
                 });
         }
-        egui::CentralPanel::default().show(ctx, |ui| self.terminal_panel(ui));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(theme::BG))
+            .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("cmdbar")
+                    .exact_height(38.0)
+                    .frame(egui::Frame::none().fill(theme::ELEV))
+                    .show_inside(ui, |ui| self.command_bar(ui));
+                egui::Frame::none()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::same(6.0))
+                    .show(ui, |ui| self.terminal_panel(ui));
+            });
 
         self.host_editor_window(ctx);
         self.tunnels_window(ctx);
         self.adb_window(ctx);
         self.mcp_window(ctx);
         self.settings_window(ctx);
+        self.dir_picker_window(ctx);
         self.handle_input(ctx);
+        handle_edge_resize(ctx);
     }
 }
 
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
+
+/// 会话状态对应的指示灯颜色。
+fn status_color(status: SessionStatus) -> egui::Color32 {
+    match status {
+        SessionStatus::Connecting => theme::YELLOW,
+        SessionStatus::Connected => theme::GREEN,
+        SessionStatus::Error => theme::DANGER,
+        SessionStatus::Closed => theme::TEXT_DIM,
+    }
+}
+
+/// 标题栏右侧的窗口按钮（最小化 / 最大化 / 关闭）。
+fn window_button(
+    ui: &mut egui::Ui,
+    glyph: &str,
+    tip: &str,
+    hover_color: egui::Color32,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 24.0), egui::Sense::click());
+    let fill = if resp.hovered() {
+        theme::ELEV2
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, egui::Rounding::same(4.0), fill);
+    let color = if resp.hovered() {
+        hover_color
+    } else {
+        theme::TEXT_DIM
+    };
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(12.0),
+        color,
+    );
+    resp.on_hover_text(tip)
+}
+
+/// 标签栏右侧的轻量工具按钮。
+fn tool_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(label).size(12.0)).frame(false),
+    )
+}
+
+/// 无边框窗口的四边/四角缩放。
+fn handle_edge_resize(ctx: &egui::Context) {
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let rect = ctx.screen_rect();
+    const M: f32 = 6.0;
+    let left = pos.x <= rect.left() + M;
+    let right = pos.x >= rect.right() - M;
+    let top = pos.y <= rect.top() + M;
+    let bottom = pos.y >= rect.bottom() - M;
+
+    use egui::viewport::ResizeDirection as Dir;
+    let (dir, cursor) = match (left, right, top, bottom) {
+        (true, _, true, _) => (Dir::NorthWest, egui::CursorIcon::ResizeNwSe),
+        (true, _, _, true) => (Dir::SouthWest, egui::CursorIcon::ResizeNeSw),
+        (_, true, true, _) => (Dir::NorthEast, egui::CursorIcon::ResizeNeSw),
+        (_, true, _, true) => (Dir::SouthEast, egui::CursorIcon::ResizeNwSe),
+        (true, _, _, _) => (Dir::West, egui::CursorIcon::ResizeHorizontal),
+        (_, true, _, _) => (Dir::East, egui::CursorIcon::ResizeHorizontal),
+        (_, _, true, _) => (Dir::North, egui::CursorIcon::ResizeVertical),
+        (_, _, _, true) => (Dir::South, egui::CursorIcon::ResizeVertical),
+        _ => return,
+    };
+    ctx.set_cursor_icon(cursor);
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+    }
+}
 
 fn status_text(status: SessionStatus) -> &'static str {
     match status {
@@ -2150,7 +2705,11 @@ fn install_fonts(ctx: &egui::Context) {
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([960.0, 600.0])
+            // Web 版是自绘标题栏，这里同样不要系统边框。
+            .with_decorations(false),
         ..Default::default()
     };
     eframe::run_native(
@@ -2158,6 +2717,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
+            apply_style(&cc.egui_ctx);
             Ok(Box::new(App::new()))
         }),
     )
