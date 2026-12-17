@@ -39,6 +39,29 @@ function shortNotes(body: string | undefined | null): string {
   return lines.length > 700 ? `${lines.slice(0, 700)}…` : lines;
 }
 
+type ReleaseAsset = { name?: string; browser_download_url?: string };
+
+/** Which installer to grab for the platform we are running on. */
+function pickAsset(assets: ReleaseAsset[] | undefined): string | null {
+  const list = (assets ?? []).filter((a) => a.browser_download_url);
+  if (list.length === 0) return null;
+
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  const wants = /Windows/i.test(ua)
+    ? [/\.exe$/i, /\.msi$/i]
+    : /Macintosh|Mac OS X/i.test(ua)
+      ? [/\.dmg$/i]
+      : // Linux: AppImage 免安装，优先；其次 deb
+        [/\.AppImage$/i, /\.deb$/i];
+
+  for (const re of wants) {
+    const hit = list.find((a) => re.test(a.name ?? ""));
+    if (hit?.browser_download_url) return hit.browser_download_url;
+  }
+  // Any asset at all beats sending the user to the release page.
+  return list[0].browser_download_url ?? null;
+}
+
 const ACCENTS = ["#2f81f7", "#3fb950", "#a371f7", "#f78166", "#d29922", "#39c5cf"];
 
 const FONT_PRESETS: Array<{ name: string; value: string }> = [
@@ -61,6 +84,7 @@ export function SettingsDialog() {
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   /** Populated when a newer release is available. */
+  /** `url` 优先指向与当前系统匹配的安装包，找不到时退回发布页。 */
   const [update, setUpdate] = useState<{ version: string; url: string; notes: string } | null>(
     null,
   );
@@ -124,6 +148,7 @@ export function SettingsDialog() {
         tag_name?: string;
         html_url?: string;
         body?: string;
+        assets?: ReleaseAsset[];
       };
       const latest = (data.tag_name ?? "").trim();
       if (!latest) throw new Error("发布信息里没有版本号");
@@ -131,8 +156,11 @@ export function SettingsDialog() {
       if (isNewerVersion(latest, version)) {
         setUpdate({
           version: latest,
-          // The release page lets the user pick the right installer.
-          url: data.html_url || `${PROJECT_URL}/releases/latest`,
+          // Straight to the installer for this platform when we can find one.
+          url:
+            pickAsset(data.assets) ||
+            data.html_url ||
+            `${PROJECT_URL}/releases/latest`,
           notes: shortNotes(data.body),
         });
       } else {
@@ -395,9 +423,6 @@ export function SettingsDialog() {
                   >
                     {checking ? "检查中…" : "检查更新"}
                   </button>
-                  <button className="btn ghost" onClick={() => void openDownloadPage()}>
-                    下载页面
-                  </button>
                   <button className="btn ghost" onClick={() => void installCli()}>
                     安装命令行
                   </button>
@@ -454,7 +479,7 @@ export function SettingsDialog() {
               稍后
             </button>
             <button className="btn primary" onClick={() => void openDownloadPage()}>
-              前往下载
+              去更新
             </button>
           </footer>
         </div>
