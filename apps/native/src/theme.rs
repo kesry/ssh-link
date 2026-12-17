@@ -212,10 +212,9 @@ pub fn apply(ctx: &egui::Context) {
     style
         .text_styles
         .insert(egui::TextStyle::Small, egui::FontId::proportional(11.5));
-    style.text_styles.insert(
-        egui::TextStyle::Monospace,
-        egui::FontId::monospace(12.5),
-    );
+    style
+        .text_styles
+        .insert(egui::TextStyle::Monospace, egui::FontId::monospace(12.5));
 
     ctx.set_style(style);
 }

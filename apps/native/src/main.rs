@@ -544,7 +544,11 @@ impl App {
     /// 切换主题后写入设置，下次启动沿用。
     fn save_theme(&mut self, light: bool) {
         let mut view = self.store.settings_view();
-        view.theme = if light { "light".to_string() } else { "dark".to_string() };
+        view.theme = if light {
+            "light".to_string()
+        } else {
+            "dark".to_string()
+        };
         let _ = self.store.save_settings(view);
     }
 
@@ -1239,7 +1243,7 @@ impl App {
         ui.painter().hline(
             rect.x_range(),
             rect.bottom() - 0.5,
-            egui::Stroke::new(1.0, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
 
         ui.horizontal_centered(|ui| {
@@ -1253,7 +1257,7 @@ impl App {
             }
             if min.clicked() {
                 ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Minimize(true));
+                    .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
             if max.clicked() {
                 let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
@@ -1332,7 +1336,7 @@ impl App {
         ui.painter().hline(
             rect.x_range(),
             rect.bottom() - 0.5,
-            egui::Stroke::new(1.0, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
 
         ui.horizontal_centered(|ui| {
@@ -1343,7 +1347,7 @@ impl App {
                     let dot = status_color(term.status);
                     egui::Frame::none()
                         .fill(theme::bg())
-                        .stroke(egui::Stroke::new(1.0, theme::border()))
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
                         .rounding(egui::Rounding {
                             nw: 8.0,
                             ne: 8.0,
@@ -1362,8 +1366,7 @@ impl App {
                         egui::pos2(rect.left() + 6.0, rect.bottom() - 2.0),
                         egui::pos2(rect.left() + 190.0, rect.bottom()),
                     );
-                    ui.painter()
-                        .rect_filled(bar, 0.0, theme::accent());
+                    ui.painter().rect_filled(bar, 0.0, theme::accent());
                     if recording {
                         ui.label(
                             egui::RichText::new("● REC")
@@ -1386,7 +1389,8 @@ impl App {
                 if tool_button(ui, "断开", connected).clicked() {
                     self.disconnect();
                 }
-                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked() {
+                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked()
+                {
                     self.toggle_recording();
                 }
                 ui.separator();
@@ -1404,7 +1408,11 @@ impl App {
                 }
                 let files_on = self.right_tab == RightTab::Files;
                 if tool_button(ui, "文件", connected).clicked() {
-                    self.right_tab = if files_on { RightTab::None } else { RightTab::Files };
+                    self.right_tab = if files_on {
+                        RightTab::None
+                    } else {
+                        RightTab::Files
+                    };
                     if !files_on {
                         self.refresh_files();
                     }
@@ -1511,7 +1519,13 @@ impl App {
         if self.send.queue.is_empty() {
             self.send.next_at = None;
         } else {
-            let secs: f32 = self.send.interval.trim().parse().unwrap_or(1.0).max(0.1);
+            let secs = self
+                .send
+                .interval
+                .trim()
+                .parse::<f32>()
+                .unwrap_or(1.0)
+                .max(0.1);
             self.send.next_at = Some(Instant::now() + Duration::from_secs_f32(secs));
         }
     }
@@ -1524,19 +1538,19 @@ impl App {
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
 
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
-            egui::Stroke::new(1.0, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
 
         ui.horizontal(|ui| {
             ui.add_space(6.0);
-            let send = egui::Button::new(
-                egui::RichText::new("发送").size(12.0).color(theme::text()),
-            )
-            .fill(theme::accent());
+            let send =
+                egui::Button::new(egui::RichText::new("发送").size(12.0).color(theme::text()))
+                    .fill(theme::accent());
             if ui.add_enabled(connected, send).clicked() {
                 self.start_send();
             }
@@ -1547,11 +1561,7 @@ impl App {
                     .color(theme::text_dim()),
             );
             ui.add(egui::TextEdit::singleline(&mut self.send.interval).desired_width(34.0));
-            ui.label(
-                egui::RichText::new("s")
-                    .size(11.0)
-                    .color(theme::text_dim()),
-            );
+            ui.label(egui::RichText::new("s").size(11.0).color(theme::text_dim()));
             ui.checkbox(&mut self.send.hex, "Hex");
             if ui.button("清空").clicked() {
                 self.send.content.clear();
@@ -1624,11 +1634,12 @@ impl App {
             .as_ref()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
-            egui::Stroke::new(1.0, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
         ui.horizontal_centered(|ui| {
             ui.add_space(6.0);
@@ -1669,7 +1680,7 @@ impl App {
         ui.painter().hline(
             rect.x_range(),
             rect.top() + 0.5,
-            egui::Stroke::new(1.0, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border()),
         );
 
         ui.horizontal_centered(|ui| {
@@ -1685,11 +1696,7 @@ impl App {
                     .color(theme::text_dim()),
             );
             if let Some(term) = self.active.as_ref() {
-                ui.label(
-                    egui::RichText::new("·")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
+                ui.label(egui::RichText::new("·").size(11.5).color(theme::text_dim()));
                 ui.label(
                     egui::RichText::new(term.name.clone())
                         .size(11.5)
@@ -1709,18 +1716,18 @@ impl App {
                         .size(11.0)
                         .color(theme::text_dim()),
                     );
-                    ui.label(
-                        egui::RichText::new("·")
-                            .size(11.0)
-                            .color(theme::text_dim()),
-                    );
+                    ui.label(egui::RichText::new("·").size(11.0).color(theme::text_dim()));
                 }
                 let text = if self.status_line.is_empty() {
                     "就绪"
                 } else {
                     self.status_line.as_str()
                 };
-                ui.label(egui::RichText::new(text).size(11.0).color(theme::text_dim()));
+                ui.label(
+                    egui::RichText::new(text)
+                        .size(11.0)
+                        .color(theme::text_dim()),
+                );
             });
         });
     }
@@ -2543,26 +2550,28 @@ impl App {
                 }
 
                 ui.separator();
-                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                    if picker.dirs.is_empty() && picker.error.is_empty() {
-                        ui.label(egui::RichText::new("（没有子文件夹）").weak());
-                    }
-                    for dir in &picker.dirs {
-                        let name = dir
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_else(|| dir.display().to_string());
-                        if ui.selectable_label(false, format!("📁 {name}")).clicked() {
-                            navigate = Some(dir.clone());
+                egui::ScrollArea::vertical()
+                    .max_height(280.0)
+                    .show(ui, |ui| {
+                        if picker.dirs.is_empty() && picker.error.is_empty() {
+                            ui.label(egui::RichText::new("（没有子文件夹）").weak());
                         }
-                    }
-                    if !picker.error.is_empty() {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(220, 90, 80),
-                            picker.error.as_str(),
-                        );
-                    }
-                });
+                        for dir in &picker.dirs {
+                            let name = dir
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| dir.display().to_string());
+                            if ui.selectable_label(false, format!("📁 {name}")).clicked() {
+                                navigate = Some(dir.clone());
+                            }
+                        }
+                        if !picker.error.is_empty() {
+                            ui.colored_label(
+                                egui::Color32::from_rgb(220, 90, 80),
+                                picker.error.as_str(),
+                            );
+                        }
+                    });
 
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -2605,7 +2614,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.label("数据保存位置（hosts.enc 所在目录）");
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_input).desired_width(260.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.data_dir_input).desired_width(260.0),
+                    );
                     if ui.button("浏览…").clicked() {
                         let start = PathBuf::from(self.data_dir_input.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Settings, start));
@@ -2756,11 +2767,8 @@ fn window_dot(ui: &mut egui::Ui, color: egui::Color32, tip: &str) -> egui::Respo
 fn icon_action(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            egui::Rounding::same(6.0),
-            theme::bg_elev_2(),
-        );
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(6.0), theme::bg_elev_2());
     }
     ui.painter().text(
         rect.center(),
@@ -2799,7 +2807,8 @@ fn window_button(
     } else {
         egui::Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, egui::Rounding::same(4.0), fill);
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(4.0), fill);
     let color = if resp.hovered() {
         hover_color
     } else {
