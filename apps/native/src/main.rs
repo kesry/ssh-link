@@ -2172,7 +2172,7 @@ impl App {
             return;
         }
 
-        let mut do_refresh = false;
+        let do_refresh = false;
         let mut do_parent = false;
         let mut open_dir: Option<String> = None;
         let mut delete_entry: Option<FileEntry> = None;
