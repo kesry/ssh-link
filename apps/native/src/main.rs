@@ -1032,9 +1032,7 @@ impl App {
                 ui.add_space(14.0);
 
                 ui.label("数据保存位置");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(360.0),
-                );
+                ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(360.0));
                 ui.add_space(10.0);
                 ui.label("主密码（至少 4 位）");
                 ui.add(
