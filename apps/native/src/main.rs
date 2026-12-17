@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod theme;
 use base64::Engine;
 use eframe::egui;
 use ssh_link_core::adb::AdbDevice;
@@ -20,89 +21,6 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
-
-/// 与 Web 版 src/styles.css 完全对应的设计令牌（深色）。
-#[allow(dead_code)]
-mod theme {
-    use eframe::egui::Color32;
-
-    // 基础色板（dark）
-    pub const BG: Color32 = Color32::from_rgb(0x0b, 0x0e, 0x13);
-    pub const ELEV: Color32 = Color32::from_rgb(0x12, 0x16, 0x1c);
-    pub const ELEV2: Color32 = Color32::from_rgb(0x1a, 0x1f, 0x26);
-    pub const PANEL: Color32 = Color32::from_rgb(0x0f, 0x13, 0x19);
-    pub const BORDER: Color32 = Color32::from_rgb(0x2a, 0x30, 0x38);
-    pub const BORDER_SUBTLE: Color32 = Color32::from_rgb(0x1e, 0x24, 0x2b);
-    pub const TEXT: Color32 = Color32::from_rgb(0xe6, 0xed, 0xf3);
-    pub const TEXT_DIM: Color32 = Color32::from_rgb(0x8b, 0x94, 0x9e);
-    pub const ACCENT: Color32 = Color32::from_rgb(0x2f, 0x81, 0xf7);
-    pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x4b, 0x93, 0xff);
-    /// --accent-soft: rgba(47,129,247,0.12) 叠在 --bg 上的近似值
-    pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x18, 0x1f, 0x2b);
-    pub const DANGER: Color32 = Color32::from_rgb(0xf8, 0x51, 0x49);
-    pub const GREEN: Color32 = Color32::from_rgb(0x3f, 0xb9, 0x50);
-    pub const YELLOW: Color32 = Color32::from_rgb(0xd2, 0x99, 0x22);
-
-    /// --radius: 10px（卡片 / 弹窗）；控件沿用较小的 8px。
-    pub const RADIUS: f32 = 10.0;
-    pub const RADIUS_CTRL: f32 = 8.0;
-}
-
-/// 应用深色主题与紧凑间距，尽量贴近 Web 版观感。
-fn apply_style(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    style.visuals = egui::Visuals::dark();
-    let v = &mut style.visuals;
-    v.panel_fill = theme::BG;
-    v.window_fill = theme::ELEV;
-    v.extreme_bg_color = theme::BG;
-    v.faint_bg_color = theme::ELEV2;
-    v.override_text_color = Some(theme::TEXT);
-    v.window_stroke = egui::Stroke::new(1.0, theme::BORDER);
-    v.widgets.noninteractive.bg_fill = theme::ELEV;
-    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, theme::BORDER);
-    v.widgets.inactive.bg_fill = theme::ELEV2;
-    v.widgets.inactive.weak_bg_fill = theme::ELEV2;
-    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, theme::BORDER);
-    v.widgets.hovered.bg_fill = theme::BORDER;
-    v.widgets.hovered.weak_bg_fill = theme::BORDER;
-    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, theme::ACCENT);
-    v.widgets.active.bg_fill = theme::ACCENT_HOVER;
-    v.widgets.active.weak_bg_fill = theme::ACCENT_HOVER;
-    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, theme::ACCENT);
-    v.selection.bg_fill = theme::ACCENT_SOFT;
-    v.selection.stroke = egui::Stroke::new(1.0, theme::ACCENT);
-    for rounding in [
-        &mut v.widgets.noninteractive.rounding,
-        &mut v.widgets.inactive.rounding,
-        &mut v.widgets.hovered.rounding,
-        &mut v.widgets.active.rounding,
-        &mut v.widgets.open.rounding,
-    ] {
-        *rounding = egui::Rounding::same(theme::RADIUS_CTRL);
-    }
-
-    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.spacing.button_padding = egui::vec2(8.0, 3.0);
-    style.spacing.window_margin = egui::Margin::same(10.0);
-    style.text_styles.insert(
-        egui::TextStyle::Body,
-        egui::FontId::proportional(13.0),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Button,
-        egui::FontId::proportional(12.5),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Heading,
-        egui::FontId::proportional(14.0),
-    );
-    style.text_styles.insert(
-        egui::TextStyle::Small,
-        egui::FontId::proportional(11.5),
-    );
-    ctx.set_style(style);
-}
 
 // ---------------------------------------------------------------------------
 // 会话与录屏
@@ -459,6 +377,35 @@ fn drive_roots() -> Vec<PathBuf> {
     }
 }
 
+/// 底部批量发送面板。
+struct SendUi {
+    content: String,
+    /// 每条命令的进度：0 未发送 / 1 发送中 / 2 已完成。
+    dots: Vec<u8>,
+    auto: bool,
+    interval: String,
+    hex: bool,
+    /// 待发送队列与下一次发送时间。
+    queue: Vec<usize>,
+    next_at: Option<Instant>,
+    error: String,
+}
+
+impl Default for SendUi {
+    fn default() -> Self {
+        Self {
+            content: String::new(),
+            dots: Vec::new(),
+            auto: false,
+            interval: "1".to_string(),
+            hex: false,
+            queue: Vec::new(),
+            next_at: None,
+            error: String::new(),
+        }
+    }
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum RightTab {
     None,
@@ -514,6 +461,9 @@ struct App {
     right_tab: RightTab,
     /// 底部命令栏的输入。
     cmd_input: String,
+    /// 主机面板搜索关键字。
+    host_filter: String,
+    send: SendUi,
 }
 
 impl App {
@@ -529,6 +479,8 @@ impl App {
 
         let view = store.settings_view();
         let font_size = view.font_size.max(9) as f32;
+        // 只有显式设为 light 才用浅色；其余（含历史空值）按深色处理。
+        theme::set_light(view.theme.eq_ignore_ascii_case("light"));
         let locked = store.is_locked();
         // 未设置过主密码 → 先进「初始化」页，设置数据目录与主密码。
         let needs_setup = !store.has_password();
@@ -578,6 +530,8 @@ impl App {
             status_line: String::new(),
             right_tab: RightTab::None,
             cmd_input: String::new(),
+            host_filter: String::new(),
+            send: SendUi::default(),
         };
         if !app.locked && !app.needs_setup {
             app.reload_hosts();
@@ -586,6 +540,13 @@ impl App {
     }
 
     // --- 数据 ---------------------------------------------------------------
+
+    /// 切换主题后写入设置，下次启动沿用。
+    fn save_theme(&mut self, light: bool) {
+        let mut view = self.store.settings_view();
+        view.theme = if light { "light".to_string() } else { "dark".to_string() };
+        let _ = self.store.save_settings(view);
+    }
 
     fn reload_hosts(&mut self) {
         match self.store.load_hosts() {
@@ -1271,31 +1232,50 @@ impl App {
     }
 
     /// 顶部标题栏（自绘：拖拽 / 最小化 / 最大化 / 关闭）。
+    /// 自绘标题栏：左侧红黄绿三色点 + 品牌区，右侧功能图标。
     fn title_bar(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
-        ui.painter().rect_filled(rect, 0.0, theme::ELEV);
+        ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
         ui.painter().hline(
             rect.x_range(),
             rect.bottom() - 0.5,
-            egui::Stroke::new(1.0, theme::BORDER),
+            egui::Stroke::new(1.0, theme::border()),
         );
 
         ui.horizontal_centered(|ui| {
-            ui.add_space(2.0);
-            // 可拖拽区域：logo + 名称 + 副标题
+            ui.add_space(8.0);
+            // 三色窗口按钮（macOS 风格，与 Web 版一致）
+            let close = window_dot(ui, egui::Color32::from_rgb(0xff, 0x5f, 0x57), "关闭");
+            let min = window_dot(ui, egui::Color32::from_rgb(0xfe, 0xbc, 0x2e), "最小化");
+            let max = window_dot(ui, egui::Color32::from_rgb(0x28, 0xc8, 0x40), "最大化");
+            if close.clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            if min.clicked() {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Minimize(true));
+            }
+            if max.clicked() {
+                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+            }
+
+            ui.add_space(6.0);
+            // 拖拽区：图标 + 标题 + 副标题
             let drag = ui
                 .horizontal(|ui| {
-                    ui.label(egui::RichText::new("⚡").size(15.0).color(theme::ACCENT));
+                    ui.label(egui::RichText::new("⚡").size(14.0).color(theme::accent()));
                     ui.label(
                         egui::RichText::new("SSH LINK")
                             .strong()
-                            .size(13.5)
-                            .color(theme::TEXT),
+                            .size(13.0)
+                            .color(theme::text()),
                     );
                     ui.label(
                         egui::RichText::new("VPS 远程终端 · 串口")
                             .size(11.5)
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
                 })
                 .response
@@ -1311,34 +1291,30 @@ impl App {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(2.0);
-                if window_button(ui, "✕", "关闭", theme::DANGER).clicked() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-                if window_button(ui, if maximized { "❐" } else { "□" }, "最大化", theme::TEXT).clicked()
-                {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-                }
-                if window_button(ui, "—", "最小化", theme::TEXT).clicked() {
-                    ui.ctx()
-                        .send_viewport_cmd(egui::ViewportCommand::Minimize(true));
-                }
-                ui.add_space(6.0);
-                if ui.button("⚙").on_hover_text("设置").clicked() {
+                ui.add_space(8.0);
+                if icon_action(ui, "⚙", "设置").clicked() {
                     self.show_settings = !self.show_settings;
                 }
-                ui.label(
-                    egui::RichText::new(env!("CARGO_PKG_VERSION"))
-                        .size(11.0)
-                        .color(theme::TEXT_DIM),
-                );
+                if icon_action(ui, "🔔", "通知").clicked() {
+                    self.right_tab = RightTab::System;
+                    self.refresh_metrics_if_needed();
+                }
+                let light = theme::is_light();
+                let glyph = if light { "☀" } else { "☾" };
+                if icon_action(ui, glyph, "切换主题").clicked() {
+                    let next_light = !light;
+                    theme::set_light(next_light);
+                    theme::apply(ui.ctx());
+                    self.save_theme(next_light);
+                }
+                if icon_action(ui, "▶", "快速连接").clicked() {
+                    self.editor = Some(HostEditor::blank());
+                }
             });
         });
     }
 
-    /// 会话标签栏 + 右侧工具条。
+    /// 会话标签 + 右侧工具条。
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let connected = self
             .active
@@ -1351,45 +1327,48 @@ impl App {
             .map(|t| t.recording.is_some())
             .unwrap_or(false);
 
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
         ui.painter().hline(
-            ui.max_rect().x_range(),
-            ui.max_rect().bottom() - 0.5,
-            egui::Stroke::new(1.0, theme::BORDER),
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            egui::Stroke::new(1.0, theme::border()),
         );
 
         ui.horizontal_centered(|ui| {
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             match self.active.as_ref() {
                 Some(term) => {
                     let name = term.name.clone();
-                    let status = term.status;
-                    let dot = status_color(status);
-                    let resp = egui::Frame::none()
-                        .fill(theme::BG)
-                        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+                    let dot = status_color(term.status);
+                    egui::Frame::none()
+                        .fill(theme::bg())
+                        .stroke(egui::Stroke::new(1.0, theme::border()))
                         .rounding(egui::Rounding {
-                            nw: 6.0,
-                            ne: 6.0,
+                            nw: 8.0,
+                            ne: 8.0,
                             sw: 0.0,
                             se: 0.0,
                         })
-                        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+                        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new("●").size(9.0).color(dot));
+                                ui.label(egui::RichText::new("●").size(8.0).color(dot));
                                 ui.label(egui::RichText::new(name).size(12.5));
                             });
-                        })
-                        .response;
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                    }
+                        });
+                    // 激活态下沿高亮
+                    let bar = egui::Rect::from_min_max(
+                        egui::pos2(rect.left() + 6.0, rect.bottom() - 2.0),
+                        egui::pos2(rect.left() + 190.0, rect.bottom()),
+                    );
+                    ui.painter()
+                        .rect_filled(bar, 0.0, theme::accent());
                     if recording {
                         ui.label(
-                            egui::RichText::new("● 录屏中")
-                                .size(11.0)
-                                .color(theme::DANGER),
+                            egui::RichText::new("● REC")
+                                .size(10.5)
+                                .color(theme::danger()),
                         );
                     }
                 }
@@ -1397,7 +1376,7 @@ impl App {
                     ui.label(
                         egui::RichText::new("未连接")
                             .size(11.5)
-                            .color(theme::TEXT_DIM),
+                            .color(theme::text_dim()),
                     );
                 }
             }
@@ -1407,9 +1386,7 @@ impl App {
                 if tool_button(ui, "断开", connected).clicked() {
                     self.disconnect();
                 }
-                if tool_button(ui, if recording { "停止录屏" } else { "录屏" }, connected)
-                    .clicked()
-                {
+                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked() {
                     self.toggle_recording();
                 }
                 ui.separator();
@@ -1434,25 +1411,224 @@ impl App {
                 }
                 let system_on = self.right_tab == RightTab::System;
                 if tool_button(ui, "系统", connected).clicked() {
-                    self.right_tab = if system_on { RightTab::None } else { RightTab::System };
+                    self.right_tab = if system_on {
+                        RightTab::None
+                    } else {
+                        RightTab::System
+                    };
                     self.refresh_metrics_if_needed();
                 }
             });
         });
     }
 
-    /// 底部命令栏。
+    /// 待发送的命令行（忽略空行）。
+    fn send_commands(&self) -> Vec<String> {
+        self.send
+            .content
+            .split('\n')
+            .map(|l| l.replace('\r', ""))
+            .filter(|l| !l.trim().is_empty())
+            .collect()
+    }
+
+    /// 点击「发送」：把未发送的命令排进队列。
+    fn start_send(&mut self) {
+        let connected = self
+            .active
+            .as_ref()
+            .map(|t| t.status == SessionStatus::Connected)
+            .unwrap_or(false);
+        if !connected {
+            self.send.error = "请先连接一个会话".to_string();
+            return;
+        }
+        self.send.error.clear();
+
+        if self.send.hex {
+            let cleaned: String = self
+                .send
+                .content
+                .chars()
+                .filter(|c| c.is_ascii_hexdigit())
+                .collect();
+            match hex_to_bytes(&cleaned) {
+                Ok(bytes) => {
+                    self.send_bytes(bytes);
+                    self.send.dots = vec![2; self.send_commands().len().max(1)];
+                }
+                Err(e) => self.send.error = e,
+            }
+            return;
+        }
+
+        let commands = self.send_commands();
+        if commands.is_empty() {
+            self.send.error = "没有可发送的命令".to_string();
+            return;
+        }
+        if self.send.dots.len() != commands.len() {
+            self.send.dots = vec![0; commands.len()];
+        }
+        let mut queue = Vec::new();
+        for (i, _) in commands.iter().enumerate() {
+            if self.send.dots.get(i).copied().unwrap_or(0) != 2 {
+                queue.push(i);
+            }
+        }
+        if queue.is_empty() {
+            // 全部发过一轮：重置后重发
+            self.send.dots = vec![0; commands.len()];
+            queue = (0..commands.len()).collect();
+        }
+        self.send.queue = queue;
+        self.send.next_at = Some(Instant::now());
+    }
+
+    /// 按间隔把队列里的命令逐条发出。
+    fn pump_send_queue(&mut self) {
+        let Some(next_at) = self.send.next_at else {
+            return;
+        };
+        if Instant::now() < next_at {
+            return;
+        }
+        let Some(index) = self.send.queue.first().copied() else {
+            self.send.next_at = None;
+            return;
+        };
+        let commands = self.send_commands();
+        let Some(cmd) = commands.get(index).cloned() else {
+            self.send.queue.clear();
+            self.send.next_at = None;
+            return;
+        };
+        self.send.queue.remove(0);
+        if let Some(slot) = self.send.dots.get_mut(index) {
+            *slot = 2;
+        }
+        self.send_bytes(format!("{cmd}\r").into_bytes());
+        if self.send.queue.is_empty() {
+            self.send.next_at = None;
+        } else {
+            let secs: f32 = self.send.interval.trim().parse().unwrap_or(1.0).max(0.1);
+            self.send.next_at = Some(Instant::now() + Duration::from_secs_f32(secs));
+        }
+    }
+
+    /// 底部批量发送面板（对齐 Web 版 SendPanel）。
+    fn send_panel(&mut self, ui: &mut egui::Ui) {
+        let connected = self
+            .active
+            .as_ref()
+            .map(|t| t.status == SessionStatus::Connected)
+            .unwrap_or(false);
+
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            ui.max_rect().top() + 0.5,
+            egui::Stroke::new(1.0, theme::border()),
+        );
+
+        ui.horizontal(|ui| {
+            ui.add_space(6.0);
+            let send = egui::Button::new(
+                egui::RichText::new("发送").size(12.0).color(theme::text()),
+            )
+            .fill(theme::accent());
+            if ui.add_enabled(connected, send).clicked() {
+                self.start_send();
+            }
+            ui.checkbox(&mut self.send.auto, "自动");
+            ui.label(
+                egui::RichText::new("间隔")
+                    .size(11.0)
+                    .color(theme::text_dim()),
+            );
+            ui.add(egui::TextEdit::singleline(&mut self.send.interval).desired_width(34.0));
+            ui.label(
+                egui::RichText::new("s")
+                    .size(11.0)
+                    .color(theme::text_dim()),
+            );
+            ui.checkbox(&mut self.send.hex, "Hex");
+            if ui.button("清空").clicked() {
+                self.send.content.clear();
+                self.send.dots.clear();
+                self.send.queue.clear();
+                self.send.next_at = None;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(8.0);
+                let commands = self.send_commands().len();
+                let done = self.send.dots.iter().filter(|d| **d == 2).count();
+                ui.label(
+                    egui::RichText::new(format!("{done}/{commands} 行"))
+                        .size(11.0)
+                        .color(theme::text_dim()),
+                );
+                if !self.send.error.is_empty() {
+                    ui.colored_label(theme::danger(), self.send.error.as_str());
+                }
+            });
+        });
+
+        let commands_len = self.send_commands().len();
+        if self.send.dots.len() != commands_len {
+            self.send.dots = vec![0; commands_len];
+        }
+
+        // 视觉行 → 命令行序号：空行只占高度，进度点只画在命令行的位置。
+        let rows: Vec<Option<usize>> = {
+            let mut out = Vec::new();
+            let mut command = 0usize;
+            for raw in self.send.content.split('\n') {
+                if raw.replace('\r', "").trim().is_empty() {
+                    out.push(None);
+                } else {
+                    out.push(Some(command));
+                    command += 1;
+                }
+            }
+            out
+        };
+
+        ui.horizontal_top(|ui| {
+            ui.add_space(6.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for command in rows.iter() {
+                    let color = match command.and_then(|c| self.send.dots.get(c)).copied() {
+                        Some(2) => theme::green(),
+                        Some(1) => theme::yellow(),
+                        _ => theme::text_dim(),
+                    };
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(12.0, 17.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 3.0, color);
+                }
+            });
+            ui.add(
+                egui::TextEdit::multiline(&mut self.send.content)
+                    .desired_rows(5)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("每行一条命令，发送时自动补回车"),
+            );
+        });
+    }
+
     fn command_bar(&mut self, ui: &mut egui::Ui) {
         let connected = self
             .active
             .as_ref()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
-            egui::Stroke::new(1.0, theme::BORDER),
+            egui::Stroke::new(1.0, theme::border()),
         );
         ui.horizontal_centered(|ui| {
             ui.add_space(6.0);
@@ -1460,7 +1636,7 @@ impl App {
                 egui::RichText::new("$")
                     .monospace()
                     .size(12.0)
-                    .color(theme::GREEN),
+                    .color(theme::green()),
             );
             let hint = if connected {
                 "输入命令，Enter 执行"
@@ -1486,70 +1662,112 @@ impl App {
     }
 
     /// 底部状态栏。
+    /// 底部状态栏：状态灯 + 端点 + 速率。
     fn status_bar(&mut self, ui: &mut egui::Ui) {
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::ELEV);
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + 0.5,
+            egui::Stroke::new(1.0, theme::border()),
+        );
+
         ui.horizontal_centered(|ui| {
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             let (dot, label) = match self.active.as_ref() {
                 Some(term) => (status_color(term.status), status_text(term.status)),
-                None => (theme::TEXT_DIM, "就绪"),
+                None => (theme::text_dim(), "就绪"),
             };
             ui.label(egui::RichText::new("●").size(8.0).color(dot));
             ui.label(
                 egui::RichText::new(label)
                     .size(11.5)
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
             );
             if let Some(term) = self.active.as_ref() {
                 ui.label(
                     egui::RichText::new("·")
                         .size(11.5)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 );
                 ui.label(
                     egui::RichText::new(term.name.clone())
                         .size(11.5)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text()),
                 );
             }
+
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(6.0);
+                ui.add_space(8.0);
+                if let Some(m) = self.metrics.as_ref() {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "↑ {}/s   ↓ {}/s",
+                            human_bytes(m.tx_rate as u64),
+                            crate::human_bytes(m.rx_rate as u64)
+                        ))
+                        .size(11.0)
+                        .color(theme::text_dim()),
+                    );
+                    ui.label(
+                        egui::RichText::new("·")
+                            .size(11.0)
+                            .color(theme::text_dim()),
+                    );
+                }
                 let text = if self.status_line.is_empty() {
                     "就绪"
                 } else {
                     self.status_line.as_str()
                 };
-                ui.label(
-                    egui::RichText::new(text)
-                        .size(11.0)
-                        .color(theme::TEXT_DIM),
-                );
+                ui.label(egui::RichText::new(text).size(11.0).color(theme::text_dim()));
             });
         });
     }
 
+    /// 左侧主机面板：搜索 + 分组 + 主机行。
     fn host_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("主机").strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("＋").on_hover_text("新建主机").clicked() {
+                if icon_action(ui, "＋", "新建主机").clicked() {
                     self.editor = Some(HostEditor::blank());
                 }
-                if ui.small_button("↻").on_hover_text("重新加载主机").clicked() {
+                if icon_action(ui, "↻", "重新加载").clicked() {
                     self.reload_hosts();
                 }
             });
         });
-        ui.separator();
-        if !self.hosts_error.is_empty() {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 90, 80),
-                self.hosts_error.as_str(),
+
+        ui.horizontal(|ui| {
+            if icon_action(ui, "🔍", "搜索").clicked() {
+                self.host_filter.clear();
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.host_filter)
+                    .hint_text("搜索主机…")
+                    .desired_width(f32::INFINITY),
             );
+        });
+
+        if !self.hosts_error.is_empty() {
+            ui.colored_label(theme::danger(), self.hosts_error.as_str());
         }
 
+        // 过滤 + 分组
+        let filter = self.host_filter.trim().to_lowercase();
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for (idx, host) in self.hosts.iter().enumerate() {
+            if !filter.is_empty() {
+                let hay = format!(
+                    "{} {} {} {}",
+                    host.name, host.group, host.host, host.username
+                )
+                .to_lowercase();
+                if !hay.contains(&filter) {
+                    continue;
+                }
+            }
             let key = if host.group.trim().is_empty() {
                 "未分组".to_string()
             } else {
@@ -1562,35 +1780,108 @@ impl App {
         }
 
         let hosts = &self.hosts;
-        let empty = hosts.is_empty();
+        let selected = self.selected_host;
+        let empty = groups.is_empty();
         let mut connect_index: Option<usize> = None;
         let mut select_index: Option<usize> = None;
+        let mut edit_index: Option<usize> = None;
+        let mut delete_index: Option<usize> = None;
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (name, list) in &groups {
-                egui::CollapsingHeader::new(format!("{name} ({})", list.len()))
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for idx in list {
-                            let host = &hosts[*idx];
-                            let label = if host.name.trim().is_empty() {
-                                format!("{}@{}", host.username, host.host)
-                            } else {
-                                host.name.clone()
-                            };
-                            let text = format!("{label}\n{}:{}", host.host, host.port);
-                            let selected = self.selected_host == Some(*idx);
-                            if ui.selectable_label(selected, text).clicked() {
-                                select_index = Some(*idx);
-                            }
-                            if ui.small_button("连接").clicked() {
-                                connect_index = Some(*idx);
-                            }
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(format!("{}  ({})", name, list.len()))
+                        .size(11.0)
+                        .color(theme::text_dim()),
+                );
+                for idx in list {
+                    let host = &hosts[*idx];
+                    let title = if host.name.trim().is_empty() {
+                        format!("{}@{}", host.username, host.host)
+                    } else {
+                        host.name.clone()
+                    };
+                    let sub = format!("{}:{}", host.host, host.port);
+                    let is_sel = selected == Some(*idx);
+                    let row = egui::Frame::none()
+                        .fill(if is_sel {
+                            theme::accent_soft()
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        })
+                        .rounding(egui::Rounding::same(theme::radius_ctrl()))
+                        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new("●")
+                                        .size(7.0)
+                                        .color(status_color(SessionStatus::Closed)),
+                                );
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(title)
+                                            .size(12.5)
+                                            .strong()
+                                            .color(theme::text()),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(sub)
+                                            .size(10.5)
+                                            .color(theme::text_dim()),
+                                    );
+                                });
+                            });
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+
+                    if row.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if row.clicked() {
+                        select_index = Some(*idx);
+                    }
+                    if row.double_clicked() {
+                        connect_index = Some(*idx);
+                    }
+                    row.context_menu(|ui| {
+                        if ui.button("连接").clicked() {
+                            connect_index = Some(*idx);
+                            ui.close_menu();
+                        }
+                        if ui.button("编辑").clicked() {
+                            edit_index = Some(*idx);
+                            ui.close_menu();
+                        }
+                        if ui.button("删除").clicked() {
+                            delete_index = Some(*idx);
+                            ui.close_menu();
                         }
                     });
+                }
             }
             if empty {
-                ui.label("还没有主机，点击上方「新建主机」添加。");
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("还没有主机，点右上角 ＋ 添加")
+                        .size(12.0)
+                        .color(theme::text_dim()),
+                );
+            }
+        });
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            if tool_button(ui, "连接", self.selected_host.is_some()).clicked() {
+                connect_index = self.selected_host;
+            }
+            if tool_button(ui, "编辑", self.selected_host.is_some()).clicked() {
+                edit_index = self.selected_host;
+            }
+            if tool_button(ui, "删除", self.selected_host.is_some()).clicked() {
+                delete_index = self.selected_host;
             }
         });
 
@@ -1602,34 +1893,14 @@ impl App {
                 self.connect(host, 100, 30);
             }
         }
-
-        ui.separator();
-        let mut edit_selected = false;
-        let mut delete_selected = false;
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(self.selected_host.is_some(), egui::Button::new("编辑"))
-                .clicked()
-            {
-                edit_selected = true;
-            }
-            if ui
-                .add_enabled(self.selected_host.is_some(), egui::Button::new("删除"))
-                .clicked()
-            {
-                delete_selected = true;
-            }
-        });
-        let picked = self.selected_host.and_then(|i| self.hosts.get(i)).cloned();
-        if edit_selected {
-            if let Some(host) = picked.as_ref() {
-                self.editor = Some(HostEditor::from_host(host));
+        if let Some(idx) = edit_index {
+            if let Some(host) = self.hosts.get(idx).cloned() {
+                self.editor = Some(HostEditor::from_host(&host));
             }
         }
-        if delete_selected {
-            if let Some(host) = picked.as_ref() {
-                let id = host.id.clone();
-                self.delete_host(&id);
+        if let Some(idx) = delete_index {
+            if let Some(host) = self.hosts.get(idx).cloned() {
+                self.delete_host(&host.id);
             }
         }
     }
@@ -1718,7 +1989,7 @@ impl App {
                 egui::Align2::CENTER_CENTER,
                 text,
                 egui::FontId::proportional(13.0),
-                theme::TEXT_DIM,
+                theme::text_dim(),
             );
         }
 
@@ -2363,6 +2634,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_session_events();
+        self.pump_send_queue();
         self.pump_ui_msgs();
         if self.right_tab == RightTab::System {
             self.refresh_metrics_if_needed();
@@ -2376,17 +2648,17 @@ impl eframe::App for App {
 
         egui::TopBottomPanel::top("title")
             .exact_height(40.0)
-            .frame(egui::Frame::none().fill(theme::ELEV))
+            .frame(egui::Frame::none().fill(theme::bg_elev()))
             .show(ctx, |ui| self.title_bar(ui));
 
         egui::TopBottomPanel::top("tabs")
             .exact_height(34.0)
-            .frame(egui::Frame::none().fill(theme::ELEV))
+            .frame(egui::Frame::none().fill(theme::bg_elev()))
             .show(ctx, |ui| self.tab_bar(ui));
 
         egui::TopBottomPanel::bottom("status")
             .exact_height(26.0)
-            .frame(egui::Frame::none().fill(theme::ELEV))
+            .frame(egui::Frame::none().fill(theme::bg_elev()))
             .show(ctx, |ui| self.status_bar(ui));
 
         egui::SidePanel::left("hosts")
@@ -2394,7 +2666,7 @@ impl eframe::App for App {
             .default_width(300.0)
             .frame(
                 egui::Frame::none()
-                    .fill(theme::ELEV)
+                    .fill(theme::bg_elev())
                     .inner_margin(egui::Margin::symmetric(8.0, 8.0)),
             )
             .show(ctx, |ui| self.host_panel(ui));
@@ -2405,7 +2677,7 @@ impl eframe::App for App {
                 .default_width(320.0)
                 .frame(
                     egui::Frame::none()
-                        .fill(theme::ELEV)
+                        .fill(theme::bg_elev())
                         .inner_margin(egui::Margin::symmetric(8.0, 8.0)),
                 )
                 .show(ctx, |ui| match self.right_tab {
@@ -2416,14 +2688,18 @@ impl eframe::App for App {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(theme::BG))
+            .frame(egui::Frame::none().fill(theme::bg()))
             .show(ctx, |ui| {
+                egui::TopBottomPanel::bottom("sendpanel")
+                    .exact_height(150.0)
+                    .frame(egui::Frame::none().fill(theme::bg_elev()))
+                    .show_inside(ui, |ui| self.send_panel(ui));
                 egui::TopBottomPanel::bottom("cmdbar")
                     .exact_height(38.0)
-                    .frame(egui::Frame::none().fill(theme::ELEV))
+                    .frame(egui::Frame::none().fill(theme::bg_elev()))
                     .show_inside(ui, |ui| self.command_bar(ui));
                 egui::Frame::none()
-                    .fill(theme::BG)
+                    .fill(theme::bg())
                     .inner_margin(egui::Margin::same(6.0))
                     .show(ui, |ui| self.terminal_panel(ui));
             });
@@ -2443,13 +2719,70 @@ impl eframe::App for App {
 // 小工具
 // ---------------------------------------------------------------------------
 
+/// 把十六进制字符串解析成字节（忽略空白）。
+fn hex_to_bytes(input: &str) -> Result<Vec<u8>, String> {
+    if input.len() % 2 != 0 {
+        return Err("十六进制字符个数必须为偶数".to_string());
+    }
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let hi = (bytes[i] as char)
+            .to_digit(16)
+            .ok_or_else(|| "包含非十六进制字符".to_string())?;
+        let lo = (bytes[i + 1] as char)
+            .to_digit(16)
+            .ok_or_else(|| "包含非十六进制字符".to_string())?;
+        out.push((hi * 16 + lo) as u8);
+        i += 2;
+    }
+    Ok(out)
+}
+
+/// 标题栏左上角的三色窗口按钮。
+fn window_dot(ui: &mut egui::Ui, color: egui::Color32, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::click());
+    let fill = if resp.hovered() {
+        color.gamma_multiply(1.15)
+    } else {
+        color
+    };
+    ui.painter().circle_filled(rect.center(), 6.0, fill);
+    resp.on_hover_text(tip)
+}
+
+/// 顶栏/面板里的纯图标按钮。
+fn icon_action(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            egui::Rounding::same(6.0),
+            theme::bg_elev_2(),
+        );
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        glyph,
+        egui::FontId::proportional(13.0),
+        if resp.hovered() {
+            theme::text()
+        } else {
+            theme::text_dim()
+        },
+    );
+    resp.on_hover_text(tip)
+}
+
 /// 会话状态对应的指示灯颜色。
 fn status_color(status: SessionStatus) -> egui::Color32 {
     match status {
-        SessionStatus::Connecting => theme::YELLOW,
-        SessionStatus::Connected => theme::GREEN,
-        SessionStatus::Error => theme::DANGER,
-        SessionStatus::Closed => theme::TEXT_DIM,
+        SessionStatus::Connecting => theme::yellow(),
+        SessionStatus::Connected => theme::green(),
+        SessionStatus::Error => theme::danger(),
+        SessionStatus::Closed => theme::text_dim(),
     }
 }
 
@@ -2462,7 +2795,7 @@ fn window_button(
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 24.0), egui::Sense::click());
     let fill = if resp.hovered() {
-        theme::ELEV2
+        theme::bg_elev_2()
     } else {
         egui::Color32::TRANSPARENT
     };
@@ -2470,7 +2803,7 @@ fn window_button(
     let color = if resp.hovered() {
         hover_color
     } else {
-        theme::TEXT_DIM
+        theme::text_dim()
     };
     ui.painter().text(
         rect.center(),
@@ -2717,8 +3050,9 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            apply_style(&cc.egui_ctx);
-            Ok(Box::new(App::new()))
+            let app = App::new();
+            theme::apply(&cc.egui_ctx);
+            Ok(Box::new(app))
         }),
     )
 }
