@@ -586,3 +586,42 @@ pub fn quick_connect(
     tauri::async_runtime::spawn(task.run());
     Ok(info)
 }
+
+// --- 外部链接 --------------------------------------------------------------
+
+/// Open a URL in the user's default browser.
+///
+/// Only http(s) links are accepted, so this cannot be used to launch arbitrary
+/// local commands through the OS URL handler.
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let url = url.trim().to_string();
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只允许打开 http/https 链接".to_string());
+    }
+    spawn_opener(&url).map_err(|e| format!("打开浏览器失败：{e}"))
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_opener(url: &str) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    // CREATE_NO_WINDOW: the launcher must not flash a console window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn spawn_opener(url: &str) -> std::io::Result<()> {
+    std::process::Command::new("open").arg(url).spawn()?;
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn spawn_opener(url: &str) -> std::io::Result<()> {
+    std::process::Command::new("xdg-open").arg(url).spawn()?;
+    Ok(())
+}

@@ -71,6 +71,9 @@ export const api = {
   mcpStop: () => invoke<McpStatus>("mcp_stop"),
   mcpRevoke: () => invoke<McpStatus>("mcp_revoke"),
 
+  /** Open a http(s) URL in the system browser. */
+  openExternal: (url: string) => invoke<void>("open_external_url", { url }),
+
   quickRequest: () => invoke<QuickConnect | null>("quick_request"),
   quickConnect: (req: QuickConnect) => invoke<SessionInfo>("quick_connect", { req }),
 

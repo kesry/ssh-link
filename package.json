@@ -1,6 +1,6 @@
 {
   "name": "ssh-link",
-  "version": "0.2.72",
+  "version": "0.2.73",
   "description": "Cross-platform SSH connection manager and terminal",
   "type": "module",
   "private": true,

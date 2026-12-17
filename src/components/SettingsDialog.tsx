@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useStore, type SettingsTab } from "../store";
-import { themedAlert } from "../dialog";
+import { themedAlert, themedConfirm } from "../dialog";
 import type { Settings } from "../types";
 import { api } from "../api";
 import { Dropdown } from "./Dropdown";
@@ -11,6 +11,33 @@ import { AiSettings } from "./AiSettings";
 const AUTHOR = "kesry";
 const CONTACT = "2011939212@qq.com";
 const PROJECT_URL = "https://github.com/kesry/ssh-link";
+
+/** Parse "v1.2.3" / "1.2.3" into numeric parts. */
+function parseVersion(value: string): [number, number, number] | null {
+  const m = value.trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** Is `latest` newer than `current`? Falls back to plain inequality. */
+function isNewerVersion(latest: string, current: string): boolean {
+  const a = parseVersion(latest);
+  const b = parseVersion(current);
+  if (!a || !b) return latest.trim().replace(/^v/i, "") !== current.trim();
+  for (let i = 0; i < 3; i++) {
+    if (a[i] > b[i]) return true;
+    if (a[i] < b[i]) return false;
+  }
+  return false;
+}
+
+/** Trim release notes so the dialog stays readable. */
+function shortNotes(body: string | undefined | null): string {
+  const text = (body ?? "").trim();
+  if (!text) return "";
+  const lines = text.split("\n").slice(0, 12).join("\n");
+  return lines.length > 700 ? `${lines.slice(0, 700)}…` : lines;
+}
 
 const ACCENTS = ["#2f81f7", "#3fb950", "#a371f7", "#f78166", "#d29922", "#39c5cf"];
 
@@ -32,6 +59,11 @@ export function SettingsDialog() {
   const [form, setForm] = useState<Settings>(settings);
   const [tab, setTab] = useState<SettingsTab>(settingsTab);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  /** Populated when a newer release is available. */
+  const [update, setUpdate] = useState<{ version: string; url: string; notes: string } | null>(
+    null,
+  );
   const [saved, setSaved] = useState(false);
   const [version, setVersion] = useState("");
 
@@ -81,24 +113,57 @@ export function SettingsDialog() {
 
   const checkUpdate = async () => {
     setError("");
+    setChecking(true);
     try {
-      const res = await fetch("https://api.github.com/repos/kesry/ssh-link/releases/latest");
-      const data = await res.json();
-      const latest = data?.tag_name ?? "";
-      if (latest && version && latest !== `v${version}`) {
-        void themedAlert(
-          "检查更新",
-          `发现新版本 ${latest}（当前 v${version}）\n\n请前往项目地址下载。`,
-        );
+      const res = await fetch(
+        `https://api.github.com/repos/kesry/ssh-link/releases/latest?t=${Date.now()}`,
+        { headers: { Accept: "application/vnd.github+json" } },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        tag_name?: string;
+        html_url?: string;
+        body?: string;
+      };
+      const latest = (data.tag_name ?? "").trim();
+      if (!latest) throw new Error("发布信息里没有版本号");
+
+      if (isNewerVersion(latest, version)) {
+        setUpdate({
+          version: latest,
+          // The release page lets the user pick the right installer.
+          url: data.html_url || `${PROJECT_URL}/releases/latest`,
+          notes: shortNotes(data.body),
+        });
       } else {
         void themedAlert("检查更新", `已是最新版本（v${version}）。`);
       }
     } catch (e) {
-      setError(`检查更新失败：${String(e)}`);
+      // GitHub is not always reachable; offer the download page instead of
+      // leaving the user with an error message only.
+      const ok = await themedConfirm(
+        "检查更新失败",
+        `无法获取版本信息：${e instanceof Error ? e.message : String(e)}\n\n要打开下载页面手动查看吗？`,
+      );
+      if (ok) void openDownloadPage();
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  /** Open the release page in the system browser. */
+  const openDownloadPage = async () => {
+    const url = update?.url || `${PROJECT_URL}/releases/latest`;
+    try {
+      await api.openExternal(url);
+      setUpdate(null);
+    } catch (e) {
+      void themedAlert("打开下载页", String(e));
     }
   };
 
   return (
+    <>
     <div className="dialog-backdrop" onMouseDown={closeSettings}>
       <div className="dialog settings-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <header className="dialog-header">
@@ -309,9 +374,18 @@ export function SettingsDialog() {
                   <span>联系方式</span>
                   <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
                 </div>
-                <button className="btn" onClick={() => void checkUpdate()}>
-                  检查更新
-                </button>
+                <div className="update-actions">
+                  <button
+                    className="btn"
+                    disabled={checking}
+                    onClick={() => void checkUpdate()}
+                  >
+                    {checking ? "检查中…" : "检查更新"}
+                  </button>
+                  <button className="btn ghost" onClick={() => void openDownloadPage()}>
+                    下载页面
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -329,5 +403,47 @@ export function SettingsDialog() {
         </footer>
       </div>
     </div>
+
+    {update && (
+      <div className="dialog-backdrop" onMouseDown={() => setUpdate(null)}>
+        <div
+          className="dialog prompt-dialog update-dialog"
+          onMouseDown={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-label="发现新版本"
+        >
+          <header className="dialog-header">
+            <h2>发现新版本</h2>
+            <button className="icon-btn" onClick={() => setUpdate(null)} title="关闭">
+              <Icon name="close" size={12} />
+            </button>
+          </header>
+
+          <div className="dialog-body prompt-body">
+            <p className="update-versions">
+              <span className="update-ver new">{update.version}</span>
+              <span className="update-arrow">←</span>
+              <span className="update-ver cur">当前 v{version}</span>
+            </p>
+            {update.notes ? (
+              <pre className="update-notes">{update.notes}</pre>
+            ) : (
+              <p className="prompt-msg">新版本已发布，点击下方按钮前往下载页面。</p>
+            )}
+          </div>
+
+          <footer className="dialog-footer">
+            <button className="btn ghost" onClick={() => setUpdate(null)}>
+              稍后
+            </button>
+            <button className="btn primary" onClick={() => void openDownloadPage()}>
+              前往下载
+            </button>
+          </footer>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
