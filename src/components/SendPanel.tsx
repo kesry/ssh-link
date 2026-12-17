@@ -100,6 +100,26 @@ export function SendPanel() {
   );
   const total = lines.length;
 
+  /**
+   * 视觉行 → 命令行序号。
+   * 空行不参与发送（也不算一行），但在编辑框里仍占一行高度；进度指示必须按
+   * 视觉行绘制，否则内容里出现空行时圆点会整体上移、与命令行错位。
+   */
+  const rowToCommand = useMemo(() => {
+    if (mode === "hex") return [0];
+    const map: Array<number | null> = [];
+    let command = 0;
+    for (const raw of payload.split("\n")) {
+      if (raw.replace(/\r$/, "").trim() === "") {
+        map.push(null);
+      } else {
+        map.push(command);
+        command++;
+      }
+    }
+    return map;
+  }, [payload, mode]);
+
   const stopAuto = () => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
@@ -342,13 +362,15 @@ export function SendPanel() {
 
       <div className="send-editor">
         <div className="send-gutter" ref={gutterRef} style={{ lineHeight: `${LINE_HEIGHT}px` }}>
-          {lines.map((_, i) => (
-            <div className="send-gutter-line" key={i} style={{ height: LINE_HEIGHT }}>
-              <span
-                className={`send-dot ${
-                  dots[i] === 1 ? "active" : dots[i] === 2 ? "done" : ""
-                }`}
-              />
+          {rowToCommand.map((command, row) => (
+            <div className="send-gutter-line" key={row} style={{ height: LINE_HEIGHT }}>
+              {command !== null && (
+                <span
+                  className={`send-dot ${
+                    dots[command] === 1 ? "active" : dots[command] === 2 ? "done" : ""
+                  }`}
+                />
+              )}
             </div>
           ))}
         </div>
