@@ -162,11 +162,7 @@ impl App {
 
     /// 把后端事件灌进终端解析器。
     fn pump_events(&mut self) {
-        loop {
-            let event = match self.events.try_recv() {
-                Ok(ev) => ev,
-                Err(_) => break,
-            };
+        while let Ok(event) = self.events.try_recv() {
             // 先取出当前会话 id，避免同时借用 self.active 与其它字段。
             let Some(active_id) = self.active.as_ref().map(|t| t.id.clone()) else {
                 continue;
