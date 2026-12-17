@@ -281,9 +281,7 @@ impl App {
                 ui.label("终端字号");
                 ui.add(egui::Slider::new(&mut self.font_size, 9.0..=28.0).step_by(1.0));
                 ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new("SFTP、系统监控、隧道等功能仍在 Web 版中。").weak(),
-                );
+                ui.label(egui::RichText::new("SFTP、系统监控、隧道等功能仍在 Web 版中。").weak());
             });
         self.show_settings = open;
     }
@@ -423,8 +421,7 @@ impl App {
             self.manager.resize(&term_id, cols as u32, rows as u32);
         }
 
-        let (response, painter) =
-            ui.allocate_painter(available, egui::Sense::click());
+        let (response, painter) = ui.allocate_painter(available, egui::Sense::click());
         let origin = response.rect.min;
         painter.rect_filled(response.rect, 0.0, egui::Color32::from_rgb(13, 17, 23));
         if response.clicked() {
@@ -446,8 +443,7 @@ impl App {
                     None => (" ".to_string(), fg),
                 };
                 if color != run_color && !run.is_empty() {
-                    let pos =
-                        origin + egui::vec2(run_start as f32 * char_w, row as f32 * row_h);
+                    let pos = origin + egui::vec2(run_start as f32 * char_w, row as f32 * row_h);
                     painter.text(pos, egui::Align2::LEFT_TOP, &run, font.clone(), run_color);
                     run.clear();
                 }
