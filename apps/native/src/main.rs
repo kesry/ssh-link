@@ -1149,45 +1149,72 @@ fn save_recording(
 impl App {
     fn setup_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(60.0);
-                ui.heading("SSH LINK");
-                ui.add_space(6.0);
-                ui.label("首次使用：设置数据保存位置与主密码（用于加密主机列表）");
-                ui.add_space(14.0);
+            auth_card(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new("SSH LINK").strong().size(19.0));
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new("首次使用：设置数据保存位置与主密码")
+                            .size(11.5)
+                            .color(theme::text_dim()),
+                    );
+                });
+                ui.add_space(16.0);
 
-                ui.label("数据保存位置");
+                ui.label(
+                    egui::RichText::new("数据保存位置")
+                        .size(11.5)
+                        .color(theme::text_dim()),
+                );
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(300.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.data_dir_new)
+                            .desired_width(240.0),
+                    );
                     if ui.button("浏览…").clicked() {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
                     }
                 });
+
                 ui.add_space(10.0);
-                ui.label("主密码（至少 4 位）");
+                ui.label(
+                    egui::RichText::new("主密码（至少 4 位）")
+                        .size(11.5)
+                        .color(theme::text_dim()),
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
-                        .desired_width(360.0),
+                        .hint_text("主密码")
+                        .desired_width(f32::INFINITY),
                 );
+
                 ui.add_space(8.0);
-                ui.label("确认主密码");
+                ui.label(
+                    egui::RichText::new("确认主密码")
+                        .size(11.5)
+                        .color(theme::text_dim()),
+                );
                 ui.add(
                     egui::TextEdit::singleline(&mut self.password2)
                         .password(true)
-                        .desired_width(360.0),
+                        .hint_text("再次输入")
+                        .desired_width(f32::INFINITY),
                 );
-                ui.add_space(12.0);
-                if ui.button("完成初始化").clicked() {
+
+                ui.add_space(16.0);
+                let submit = egui::Button::new(
+                    egui::RichText::new("完成初始化").size(12.5).color(theme::text()),
+                )
+                .fill(theme::accent());
+                if ui.add_sized([336.0, 30.0], submit).clicked() {
                     self.try_setup();
                 }
+
                 if !self.unlock_error.is_empty() {
                     ui.add_space(8.0);
-                    ui.colored_label(
-                        egui::Color32::from_rgb(220, 90, 80),
-                        self.unlock_error.as_str(),
-                    );
+                    ui.colored_label(theme::danger(), self.unlock_error.as_str());
                 }
             });
         });
@@ -1199,36 +1226,42 @@ impl App {
             return;
         }
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(80.0);
-                ui.heading("SSH LINK");
-                ui.add_space(8.0);
-                ui.label("请输入主密码解锁主机列表");
-                ui.add_space(12.0);
+            auth_card(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new("🔒").size(22.0));
+                    ui.label(egui::RichText::new("SSH LINK").strong().size(19.0));
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new("请输入主密码解锁主机列表")
+                            .size(11.5)
+                            .color(theme::text_dim()),
+                    );
+                });
+                ui.add_space(16.0);
                 let resp = ui.add(
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
                         .hint_text("主密码")
-                        .desired_width(240.0),
+                        .desired_width(f32::INFINITY),
                 );
                 let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.add_space(8.0);
-                let clicked = ui.button("解锁").clicked();
+                ui.add_space(12.0);
+                let submit = egui::Button::new(
+                    egui::RichText::new("解锁").size(12.5).color(theme::text()),
+                )
+                .fill(theme::accent());
+                let clicked = ui.add_sized([336.0, 30.0], submit).clicked();
                 if entered || clicked {
                     self.try_unlock();
                 }
                 if !self.unlock_error.is_empty() {
-                    ui.add_space(6.0);
-                    ui.colored_label(
-                        egui::Color32::from_rgb(220, 90, 80),
-                        self.unlock_error.as_str(),
-                    );
+                    ui.add_space(8.0);
+                    ui.colored_label(theme::danger(), self.unlock_error.as_str());
                 }
             });
         });
     }
 
-    /// 顶部标题栏（自绘：拖拽 / 最小化 / 最大化 / 关闭）。
     /// 自绘标题栏：左侧红黄绿三色点 + 品牌区，右侧功能图标。
     fn title_bar(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
@@ -2007,41 +2040,80 @@ impl App {
     }
 
     fn system_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("系统");
-        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("系统").strong().size(13.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_action(ui, "↻", "立即刷新").clicked() {
+                    self.metrics_pending = false;
+                    self.refresh_metrics_if_needed();
+                }
+            });
+        });
+        ui.add_space(2.0);
         let Some(m) = self.metrics.as_ref() else {
-            ui.label("等待连接…");
+            ui.label(
+                egui::RichText::new("等待连接…")
+                    .size(12.0)
+                    .color(theme::text_dim()),
+            );
             return;
         };
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(format!("{} · {}", m.hostname, m.arch));
-            ui.label(egui::RichText::new(m.os.as_str()).weak());
-            ui.label(egui::RichText::new(format!("内核 {}", m.kernel)).weak());
-            ui.separator();
-            ui.label(format!("CPU {} 核  {:.1}%", m.cpu_count, m.cpu_percent));
-            ui.label(format!(
-                "用户 {:.0}% · 内核 {:.0}% · 等待 {:.0}%",
-                m.user_percent, m.sys_percent, m.iowait_percent
-            ));
-            ui.separator();
-            ui.label(format!(
-                "内存 {:.1}%  {} / {}",
-                m.mem_percent,
-                human_bytes(m.mem_used),
-                human_bytes(m.mem_total)
-            ));
-            ui.label(format!(
-                "交换 {:.1}%  {} / {}",
-                m.swap_percent,
-                human_bytes(m.swap_used),
-                human_bytes(m.swap_total)
-            ));
-            ui.separator();
-            ui.label(format!(
-                "网络 ↑ {}/s  ↓ {}/s",
-                human_bytes(m.tx_rate as u64),
-                human_bytes(m.rx_rate as u64)
-            ));
+            card(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(format!("{} · {}", m.hostname, m.arch))
+                        .strong()
+                        .size(12.5),
+                );
+                ui.label(
+                    egui::RichText::new(format!("{} · 内核 {}", m.os, m.kernel))
+                        .size(10.5)
+                        .color(theme::text_dim()),
+                );
+                ui.add_space(8.0);
+                meter(
+                    ui,
+                    &format!("CPU · {} 核", m.cpu_count),
+                    m.cpu_percent,
+                    &format!(
+                        "用户 {:.0}% · 内核 {:.0}% · 等待 {:.0}%",
+                        m.user_percent, m.sys_percent, m.iowait_percent
+                    ),
+                );
+                ui.add_space(6.0);
+                meter(
+                    ui,
+                    "内存",
+                    m.mem_percent,
+                    &format!(
+                        "{} / {}",
+                        human_bytes(m.mem_used),
+                        human_bytes(m.mem_total)
+                    ),
+                );
+                ui.add_space(6.0);
+                meter(
+                    ui,
+                    "交换",
+                    m.swap_percent,
+                    &format!(
+                        "{} / {}",
+                        human_bytes(m.swap_used),
+                        human_bytes(m.swap_total)
+                    ),
+                );
+            });
+            ui.add_space(6.0);
+            card(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "网络  ↑ {}/s   ↓ {}/s",
+                        human_bytes(m.tx_rate as u64),
+                        human_bytes(m.rx_rate as u64)
+                    ))
+                    .size(11.5),
+                );
+                ui.add_space(4.0);
             for iface in m.net.iter().take(6) {
                 ui.label(
                     egui::RichText::new(format!(
@@ -2053,6 +2125,7 @@ impl App {
                     .weak(),
                 );
             }
+            });
             ui.separator();
             ui.label(format!("进程 {} 个", m.processes.len()));
             egui::Grid::new("procs").striped(true).show(ui, |ui| {
@@ -2775,6 +2848,76 @@ fn icon_action(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
         },
     );
     resp.on_hover_text(tip)
+}
+
+/// 统一的卡片容器。
+fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::none()
+        .fill(theme::bg_panel())
+        .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
+        .rounding(egui::Rounding::same(theme::radius()))
+        .inner_margin(egui::Margin::same(12.0))
+        .show(ui, add)
+        .inner
+}
+
+/// 细条形占用指示（CPU / 内存 / 交换）。
+fn meter(ui: &mut egui::Ui, label: &str, value: f32, detail: &str) {
+    ui.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(label)
+                .size(11.5)
+                .color(theme::text_dim()),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                egui::RichText::new(format!("{value:.0}%"))
+                    .size(11.5)
+                    .color(theme::text()),
+            );
+        });
+    });
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), egui::Sense::hover());
+    ui.painter()
+        .rect_filled(rect, egui::Rounding::same(3.0), theme::bg_elev_2());
+    let ratio = (value / 100.0).clamp(0.0, 1.0);
+    if ratio > 0.0 {
+        let filled =
+            egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * ratio, rect.height()));
+        let color = if value >= 90.0 {
+            theme::danger()
+        } else if value >= 70.0 {
+            theme::yellow()
+        } else {
+            theme::accent()
+        };
+        ui.painter()
+            .rect_filled(filled, egui::Rounding::same(3.0), color);
+    }
+    if !detail.is_empty() {
+        ui.label(
+            egui::RichText::new(detail)
+                .size(10.5)
+                .color(theme::text_dim()),
+        );
+    }
+}
+
+/// 登录 / 初始化页共用的居中卡片。
+fn auth_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space(60.0);
+    ui.vertical_centered(|ui| {
+        egui::Frame::none()
+            .fill(theme::bg_panel())
+            .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+            .rounding(egui::Rounding::same(theme::radius()))
+            .inner_margin(egui::Margin::same(22.0))
+            .show(ui, |ui| {
+                ui.set_width(336.0);
+                add(ui);
+            });
+    });
 }
 
 /// 会话状态对应的指示灯颜色。
