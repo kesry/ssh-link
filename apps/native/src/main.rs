@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 //! ssh-link 原生桌面端（egui，不依赖 webview）。
 //!
 //! 与 Web 版共用 `ssh_link_core`：同一份 hosts.enc、主密码、设置。
