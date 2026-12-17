@@ -155,32 +155,32 @@ pub fn apply(ctx: &egui::Context) {
     v.extreme_bg_color = t.bg;
     v.faint_bg_color = t.bg_elev_2;
     v.override_text_color = Some(t.text);
-    v.window_stroke = egui::Stroke::new(1.0, t.border);
+    v.window_stroke = egui::Stroke::new(1.0_f32, t.border);
     v.window_rounding = egui::Rounding::same(t.radius);
 
     v.widgets.noninteractive.bg_fill = t.bg_elev;
     v.widgets.noninteractive.weak_bg_fill = t.bg_elev;
-    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, t.border_subtle);
-    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0, t.text);
+    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, t.border_subtle);
+    v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
     v.widgets.inactive.bg_fill = t.bg_elev_2;
     v.widgets.inactive.weak_bg_fill = t.bg_elev_2;
-    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, t.border);
-    v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, t.text);
+    v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, t.border);
+    v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
     v.widgets.hovered.bg_fill = t.bg_elev_2;
     v.widgets.hovered.weak_bg_fill = t.bg_elev_2;
-    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, t.accent);
-    v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, t.text);
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, t.accent);
+    v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
     v.widgets.active.bg_fill = t.accent;
     v.widgets.active.weak_bg_fill = t.accent;
-    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, t.accent);
-    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, t.text);
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, t.accent);
+    v.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
     v.widgets.open.bg_fill = t.bg_elev_2;
     v.widgets.open.weak_bg_fill = t.bg_elev_2;
-    v.widgets.open.bg_stroke = egui::Stroke::new(1.0, t.border);
+    v.widgets.open.bg_stroke = egui::Stroke::new(1.0_f32, t.border);
 
     for rounding in [
         &mut v.widgets.noninteractive.rounding,
@@ -193,7 +193,7 @@ pub fn apply(ctx: &egui::Context) {
     }
 
     v.selection.bg_fill = t.accent_soft;
-    v.selection.stroke = egui::Stroke::new(1.0, t.accent);
+    v.selection.stroke = egui::Stroke::new(1.0_f32, t.accent);
     v.hyperlink_color = t.accent;
 
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);

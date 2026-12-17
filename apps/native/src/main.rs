@@ -349,13 +349,6 @@ impl DirPicker {
         self.path = path;
         self.reload();
     }
-
-    fn go_up(&mut self) {
-        if let Some(parent) = self.path.parent() {
-            let parent = parent.to_path_buf();
-            self.navigate(parent);
-        }
-    }
 }
 
 /// Windows 下的盘符列表（其它平台为空）。
@@ -2792,36 +2785,6 @@ fn status_color(status: SessionStatus) -> egui::Color32 {
         SessionStatus::Error => theme::danger(),
         SessionStatus::Closed => theme::text_dim(),
     }
-}
-
-/// 标题栏右侧的窗口按钮（最小化 / 最大化 / 关闭）。
-fn window_button(
-    ui: &mut egui::Ui,
-    glyph: &str,
-    tip: &str,
-    hover_color: egui::Color32,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 24.0), egui::Sense::click());
-    let fill = if resp.hovered() {
-        theme::bg_elev_2()
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect, egui::Rounding::same(4.0), fill);
-    let color = if resp.hovered() {
-        hover_color
-    } else {
-        theme::text_dim()
-    };
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        egui::FontId::proportional(12.0),
-        color,
-    );
-    resp.on_hover_text(tip)
 }
 
 /// 标签栏右侧的轻量工具按钮。
