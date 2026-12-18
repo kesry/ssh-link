@@ -570,6 +570,8 @@ struct App {
     line_height: u32,
     /// 字间距（像素）。
     letter_spacing: f32,
+    /// 终端字体族：true = 界面字体，false = 等宽。
+    term_ui_font: bool,
 
     metrics: Option<Metrics>,
     metrics_pending: bool,
@@ -643,6 +645,7 @@ impl App {
         let font_size = view.font_size.max(9) as f32;
         let line_height = view.line_height.clamp(80, 200);
         let letter_spacing = view.letter_spacing.min(8) as f32;
+        let term_ui_font = view.font_family.trim().eq_ignore_ascii_case("ui");
         // 应用自定义强调色
         theme::set_accent(theme::parse_hex(&view.accent));
         // 初始按设置里的策略决定；跟随系统时会在首帧由 ensure 与系统对齐。
@@ -685,6 +688,7 @@ impl App {
             font_size,
             line_height,
             letter_spacing,
+            term_ui_font,
             metrics: None,
             metrics_pending: false,
             files: FilesUi::default(),
@@ -3004,7 +3008,11 @@ impl App {
 
         let status = term.status;
         let hint = term.message.clone();
-        let font = egui::FontId::monospace(self.font_size);
+        let font = if self.term_ui_font {
+            egui::FontId::proportional(self.font_size)
+        } else {
+            egui::FontId::monospace(self.font_size)
+        };
         let (base_w, base_h) = ui.ctx().fonts(|f| {
             (
                 f.glyph_width(&font, 'M').max(1.0),
@@ -4258,6 +4266,62 @@ impl App {
                                     });
 
                                     ui.add_space(14.0);
+                                    field_caption(ui, "终端字体");
+                                    ui.horizontal(|ui| {
+                                        let mono = if self.term_ui_font {
+                                            theme::bg_elev_2()
+                                        } else {
+                                            theme::accent()
+                                        };
+                                        let mono_fg = if self.term_ui_font {
+                                            theme::text_dim()
+                                        } else {
+                                            egui::Color32::WHITE
+                                        };
+                                        if ui
+                                            .add_sized(
+                                                [84.0, 26.0],
+                                                egui::Button::new(
+                                                    egui::RichText::new("等宽")
+                                                        .size(12.0)
+                                                        .color(mono_fg),
+                                                )
+                                                .fill(mono)
+                                                .rounding(egui::Rounding::same(6.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.term_ui_font = false;
+                                        }
+                                        ui.add_space(6.0);
+                                        let ui_fill = if self.term_ui_font {
+                                            theme::accent()
+                                        } else {
+                                            theme::bg_elev_2()
+                                        };
+                                        let ui_fg = if self.term_ui_font {
+                                            egui::Color32::WHITE
+                                        } else {
+                                            theme::text_dim()
+                                        };
+                                        if ui
+                                            .add_sized(
+                                                [84.0, 26.0],
+                                                egui::Button::new(
+                                                    egui::RichText::new("界面字体")
+                                                        .size(12.0)
+                                                        .color(ui_fg),
+                                                )
+                                                .fill(ui_fill)
+                                                .rounding(egui::Rounding::same(6.0)),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.term_ui_font = true;
+                                        }
+                                    });
+
+                                    ui.add_space(14.0);
                                     field_caption(ui, "终端字号");
                                     ui.add(
                                         egui::Slider::new(&mut self.font_size, 9.0..=28.0)
@@ -4506,6 +4570,11 @@ impl App {
             view.font_size = self.font_size.round() as u32;
             view.line_height = self.line_height;
             view.letter_spacing = self.letter_spacing.round() as u32;
+            view.font_family = if self.term_ui_font {
+                "ui".to_string()
+            } else {
+                "mono".to_string()
+            };
             view.accent = self.accent_hex.clone();
             view.keepalive_interval = self.keepalive_input.trim().parse().unwrap_or(30);
             if let Ok(p) = self.mcp_ui.port.trim().parse::<u16>() {
