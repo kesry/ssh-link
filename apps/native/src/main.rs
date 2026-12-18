@@ -895,6 +895,7 @@ impl App {
         });
     }
 
+    #[allow(dead_code)]
     fn sftp_mkdir(&mut self) {
         let Some(term) = self.active.as_ref() else {
             return;
@@ -936,6 +937,7 @@ impl App {
         });
     }
 
+    #[allow(dead_code)]
     fn sftp_upload(&mut self) {
         let Some(term) = self.active.as_ref() else {
             return;
