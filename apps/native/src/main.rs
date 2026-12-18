@@ -1351,8 +1351,8 @@ impl App {
                         self.show_settings = !self.show_settings;
                     }
                     let light = theme::is_light();
-                    let (icon_rect, icon_resp) = ui
-                        .allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
+                    let (icon_rect, icon_resp) =
+                        ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
                     if icon_resp.hovered() {
                         ui.painter().rect_filled(
                             icon_rect,
@@ -3095,12 +3095,7 @@ fn draw_theme_icon(painter: &egui::Painter, rect: egui::Rect, light: bool, color
 /// 顶栏里的纯文字按钮（避免字体缺字）。
 fn toolbar_text(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(
-            egui::RichText::new(label)
-                .size(12.5)
-                .color(theme::text()),
-        )
-        .frame(false),
+        egui::Button::new(egui::RichText::new(label).size(12.5).color(theme::text())).frame(false),
     )
 }
 
@@ -3194,11 +3189,7 @@ fn form_row(ui: &mut egui::Ui, label: &str, field: impl FnOnce(&mut egui::Ui)) {
             egui::vec2(FORM_LABEL_W, theme::CONTROL_H),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
-                ui.label(
-                    egui::RichText::new(label)
-                        .size(13.0)
-                        .color(theme::text()),
-                );
+                ui.label(egui::RichText::new(label).size(13.0).color(theme::text()));
             },
         );
         ui.add_space(10.0);
