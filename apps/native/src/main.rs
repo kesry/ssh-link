@@ -518,6 +518,12 @@ struct App {
     cmd_popup: CmdPopup,
     /// 当前强调色（#RRGGBB，空 = 默认）。
     accent_hex: String,
+    /// 导入主机时的文件路径。
+    import_path: String,
+    /// 终端选区起点（行, 列）。
+    sel_start: Option<(u16, u16)>,
+    /// 终端选区终点。
+    sel_end: Option<(u16, u16)>,
     /// 目录面板的新建目录输入（None = 未开启）。
     new_dir_name: Option<String>,
     /// 目录面板的上传本地路径输入（None = 未开启）。
@@ -607,6 +613,9 @@ impl App {
             cmd_history: Vec::new(),
             cmd_popup: CmdPopup::None,
             accent_hex: view.accent.clone(),
+            import_path: String::new(),
+            sel_start: None,
+            sel_end: None,
             new_dir_name: None,
             upload_path: None,
             send: SendUi::default(),
@@ -637,6 +646,47 @@ impl App {
         if self.active_id == id {
             self.active_id = self.terms.last().map(|t| t.id.clone()).unwrap_or_default();
         }
+    }
+
+    /// 把当前主机导出成 JSON（写到数据目录）。
+    fn export_hosts(&self) -> Result<String, String> {
+        let dir = self
+            .store
+            .data_dir()
+            .ok_or_else(|| "尚未设置数据目录".to_string())?;
+        let hosts = self.store.load_hosts().map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&hosts).map_err(|e| e.to_string())?;
+        let path = std::path::Path::new(&dir).join(format!("hosts-export-{}.json", now_ms()));
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, json).map_err(|e| e.to_string())?;
+        Ok(path.display().to_string())
+    }
+
+    /// 从 JSON 文件导入主机（按 id 覆盖或新增），返回导入条数。
+    fn import_hosts(&mut self) -> Result<usize, String> {
+        let path = self.import_path.trim().to_string();
+        if path.is_empty() {
+            return Err("请填写导入文件路径".to_string());
+        }
+        let raw = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let hosts: Vec<HostConfig> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        let count = hosts.len();
+        let mut errors = Vec::new();
+        for mut host in hosts {
+            // 没有 id 的条目补一个，避免覆盖已有条目
+            if host.id.trim().is_empty() {
+                host.id = format!("imported-{}", now_ms());
+            }
+            if let Err(e) = self.store.upsert(host) {
+                errors.push(e.to_string());
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("; "));
+        }
+        Ok(count)
     }
 
     /// 切换主题策略并持久化（同时写 theme，保证 Web 端一致）。
@@ -1195,6 +1245,22 @@ impl App {
         if !self.terminal_focused {
             return;
         }
+        // 有选区时 Ctrl+C 走「复制」
+        let ctrl_c = ctx.input(|i| {
+            i.modifiers.command
+                && i.events.iter().any(|e| {
+                    matches!(e, egui::Event::Key { key: egui::Key::C, pressed: true, .. })
+                })
+        });
+        if ctrl_c && self.sel_start.is_some() {
+            if let Some(text) = selected_text(self.active(), self.sel_start, self.sel_end) {
+                ctx.output_mut(|o| o.copied_text = text);
+            }
+            self.sel_start = None;
+            self.sel_end = None;
+            return;
+        }
+
         let events = ctx.input(|i| i.events.clone());
         if events.is_empty() {
             return;
@@ -1202,6 +1268,7 @@ impl App {
         let mut out = Vec::new();
         for event in events {
             match event {
+                egui::Event::Paste(text) => out.extend_from_slice(text.as_bytes()),
                 egui::Event::Text(t) => out.extend_from_slice(t.as_bytes()),
                 egui::Event::Key {
                     key,
@@ -2504,11 +2571,45 @@ impl App {
             self.manager.resize(&term_id, cols as u32, rows as u32);
         }
 
-        let (response, painter) = ui.allocate_painter(available, egui::Sense::click());
+        let (response, painter) =
+            ui.allocate_painter(available, egui::Sense::click_and_drag());
         let origin = response.rect.min;
         painter.rect_filled(response.rect, 0.0, egui::Color32::from_rgb(13, 17, 23));
+
+        // 指针 → 单元格
+        let cell_at = |pos: egui::Pos2| -> Option<(u16, u16)> {
+            let rel = pos - origin;
+            if rel.x < 0.0 || rel.y < 0.0 {
+                return None;
+            }
+            let col = (rel.x / char_w).floor() as u16;
+            let row = (rel.y / row_h).floor() as u16;
+            if row < rows && col < cols {
+                Some((row, col))
+            } else {
+                None
+            }
+        };
+
         if response.clicked() {
             self.terminal_focused = true;
+        }
+        if response.drag_started() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                if let Some(cell) = cell_at(pos) {
+                    self.sel_start = Some(cell);
+                    self.sel_end = Some(cell);
+                }
+            }
+        }
+        if response.dragged() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                if let Some(cell) = cell_at(pos) {
+                    if self.sel_start.is_some() {
+                        self.sel_end = Some(cell);
+                    }
+                }
+            }
         }
 
         let Some(term) = self.active() else {
@@ -2541,6 +2642,51 @@ impl App {
                 painter.text(pos, egui::Align2::LEFT_TOP, &run, font.clone(), run_color);
             }
         }
+
+        // 选区高亮
+        if let (Some(a), Some(b)) = (self.sel_start, self.sel_end) {
+            let (start, end) = if a <= b { (a, b) } else { (b, a) };
+            for row in start.0..=end.0 {
+                let from = if row == start.0 { start.1 } else { 0 };
+                let to = if row == end.0 { end.1 } else { cols.saturating_sub(1) };
+                let rect = egui::Rect::from_min_size(
+                    origin
+                        + egui::vec2(from as f32 * char_w, row as f32 * row_h),
+                    egui::vec2((to + 1 - from) as f32 * char_w, row_h),
+                );
+                painter.rect_filled(rect, 0.0, theme::accent_soft());
+            }
+        }
+
+        // 右键菜单：复制 / 粘贴 / 清屏
+        response.context_menu(|ui| {
+            if ui.button("复制").clicked() {
+                if let Some(text) = selected_text(self.active(), self.sel_start, self.sel_end) {
+                    ui.ctx().output_mut(|o| o.copied_text = text);
+                }
+                ui.close_menu();
+            }
+            if ui.button("粘贴").clicked() {
+                if let Some(text) = ui.ctx().input(|i| {
+                    i.events.iter().find_map(|e| match e {
+                        egui::Event::Paste(t) => Some(t.clone()),
+                        _ => None,
+                    })
+                }) {
+                    self.send_bytes(text.into_bytes());
+                }
+                ui.close_menu();
+            }
+            if ui.button("清屏").clicked() {
+                self.send_bytes(b"clear\r".to_vec());
+                ui.close_menu();
+            }
+            if ui.button("全选").clicked() {
+                self.sel_start = Some((0, 0));
+                self.sel_end = Some((rows.saturating_sub(1), cols.saturating_sub(1)));
+                ui.close_menu();
+            }
+        });
 
         if status != SessionStatus::Connected {
             let text = if hint.is_empty() {
@@ -3408,6 +3554,8 @@ impl App {
         let mut save = false;
         let mut browse = false;
         let mut accent_pick: Option<Option<egui::Color32>> = None;
+        let mut do_export = false;
+        let mut do_import = false;
 
         egui::Window::new("设置")
             .open(&mut open)
@@ -3494,6 +3642,33 @@ impl App {
                                         )
                                         .size(11.0)
                                         .color(theme::text_dim()),
+                                    );
+
+                                    ui.add_space(14.0);
+                                    field_caption(ui, "导入 / 导出（JSON）");
+                                    ui.horizontal(|ui| {
+                                        if secondary_button(ui, "导出", 72.0).clicked() {
+                                            do_export = true;
+                                        }
+                                        if secondary_button(ui, "导入", 72.0).clicked() {
+                                            do_import = true;
+                                        }
+                                    });
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "导出写入数据目录下的 hosts-export-<时间戳>.json；导入读取 heredoc 文件路径（下方输入框）。",
+                                        )
+                                        .size(11.0)
+                                        .color(theme::text_dim()),
+                                    );
+                                    text_field(
+                                        ui,
+                                        &mut self.import_path,
+                                        "导入文件路径",
+                                        ui.available_width(),
+                                        28.0,
+                                        false,
                                     );
                                 }
                                 SettingsTab::General => {
@@ -3755,6 +3930,21 @@ impl App {
                 ui.add_space(8.0);
             });
 
+        if do_export {
+            match self.export_hosts() {
+                Ok(path) => self.status_line = format!("已导出：{path}"),
+                Err(e) => self.status_line = format!("导出失败：{e}"),
+            }
+        }
+        if do_import {
+            match self.import_hosts() {
+                Ok(n) => {
+                    self.reload_hosts();
+                    self.status_line = format!("已导入 {n} 台主机");
+                }
+                Err(e) => self.status_line = format!("导入失败：{e}"),
+            }
+        }
         if let Some(choice) = accent_pick {
             theme::set_accent(choice);
             let hex = choice
@@ -4264,6 +4454,36 @@ fn sheet_header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
                 .color(theme::text_dim()),
         );
     });
+}
+
+/// 取出终端选区文本（按行拼接，行尾去空格）。
+fn selected_text(
+    term: Option<&Term>,
+    start: Option<(u16, u16)>,
+    end: Option<(u16, u16)>,
+) -> Option<String> {
+    let term = term?;
+    let (a, b) = (start?, end?);
+    let (start, end) = if a <= b { (a, b) } else { (b, a) };
+    let screen = term.parser.screen();
+    let mut lines: Vec<String> = Vec::new();
+    for row in start.0..=end.0 {
+        let from = if row == start.0 { start.1 } else { 0 };
+        let to = if row == end.0 { end.1 } else { 400 };
+        let mut line = String::new();
+        for col in from..=to {
+            if let Some(cell) = screen.cell(row, col) {
+                line.push_str(&cell.contents());
+            }
+        }
+        lines.push(line.trim_end().to_string());
+    }
+    let text = lines.join("\n");
+    if text.trim().is_empty() {
+        None
+    } else {
+        Some(text)
+    }
 }
 
 /// 本地时间（HH:MM:SS）。用系统时间 + 本地时区偏移近似换算。
