@@ -1789,7 +1789,8 @@ impl App {
             .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
@@ -1826,11 +1827,7 @@ impl App {
                             .color(theme::text_dim()),
                     );
                     text_field(ui, &mut self.send.interval, "1", 46.0, 24.0, false);
-                    ui.label(
-                        egui::RichText::new("s")
-                            .size(11.5)
-                            .color(theme::text_dim()),
-                    );
+                    ui.label(egui::RichText::new("s").size(11.5).color(theme::text_dim()));
                     ui.add_space(8.0);
                     let send = egui::Button::new(
                         egui::RichText::new("发送")
@@ -1851,13 +1848,7 @@ impl App {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(4.0);
                         let commands = self.send_commands().len();
-                        let done = self
-                            .send
-                            .page()
-                            .dots
-                            .iter()
-                            .filter(|d| **d == 2)
-                            .count();
+                        let done = self.send.page().dots.iter().filter(|d| **d == 2).count();
                         ui.label(
                             egui::RichText::new(format!("{done}/{commands} 行"))
                                 .size(11.0)
@@ -1903,9 +1894,7 @@ impl App {
                             );
                             if self.send.pages.len() > 1 {
                                 ui.label(
-                                    egui::RichText::new("×")
-                                        .size(11.0)
-                                        .color(theme::text_dim()),
+                                    egui::RichText::new("×").size(11.0).color(theme::text_dim()),
                                 );
                             }
                         });
@@ -1981,11 +1970,13 @@ impl App {
         };
         let dot_colors: Vec<egui::Color32> = rows
             .iter()
-            .map(|command| match command.and_then(|c| self.send.page().dots.get(c)).copied() {
-                Some(2) => theme::green(),
-                Some(1) => theme::yellow(),
-                _ => theme::text_dim(),
-            })
+            .map(
+                |command| match command.and_then(|c| self.send.page().dots.get(c)).copied() {
+                    Some(2) => theme::green(),
+                    Some(1) => theme::yellow(),
+                    _ => theme::text_dim(),
+                },
+            )
             .collect();
 
         egui::Frame::none()
