@@ -2131,7 +2131,7 @@ impl App {
         let Some(term) = self.active.as_ref() else {
             // 空状态：居中闪电 + 品牌 + 提示（对齐 webview）
             let rect = ui.available_rect_before_wrap();
-            ui.allocate_ui_at_rect(rect, |ui| {
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((rect.height() * 0.32).max(40.0));
                     let (icon, _) =
