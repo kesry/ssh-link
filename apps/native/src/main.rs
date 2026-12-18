@@ -421,12 +421,6 @@ enum SettingsTab {
     About,
 }
 
-#[derive(PartialEq, Clone, Copy)]
-enum RightTab {
-    None,
-    System,
-    Files,
-}
 
 // ---------------------------------------------------------------------------
 // 应用
@@ -473,7 +467,6 @@ struct App {
     /// 非空时显示目录选择器窗口。
     dir_picker: Option<DirPicker>,
     status_line: String,
-    right_tab: RightTab,
     /// 底部命令栏的输入。
     cmd_input: String,
     /// 主机面板搜索关键字。
@@ -554,7 +547,6 @@ impl App {
             data_dir_input: view.data_dir.clone().unwrap_or_default(),
             dir_picker: None,
             status_line: String::new(),
-            right_tab: RightTab::None,
             cmd_input: String::new(),
             host_filter: String::new(),
             theme_mode: theme::ThemeMode::from_str(&view.theme_mode),
