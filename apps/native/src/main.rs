@@ -2710,6 +2710,17 @@ impl App {
             );
         }
 
+        if self.terminal_focused {
+            let (crow, ccol) = screen.cursor_position();
+            if crow < rows && ccol < cols {
+                let pos = origin + egui::vec2(ccol as f32 * char_w, crow as f32 * row_h);
+                painter.rect_filled(
+                    egui::Rect::from_min_size(pos, egui::vec2(char_w, row_h)),
+                    0.0,
+                    egui::Color32::from_rgba_unmultiplied(88, 166, 255, 90),
+                );
+            }
+        }
         if want_copy {
             if let Some(text) = selected_text(
                 self.terms.iter().find(|t| t.id == self.active_id),
@@ -2737,17 +2748,6 @@ impl App {
             self.sel_end = Some((rows.saturating_sub(1), cols.saturating_sub(1)));
         }
 
-        if self.terminal_focused {
-            let (crow, ccol) = screen.cursor_position();
-            if crow < rows && ccol < cols {
-                let pos = origin + egui::vec2(ccol as f32 * char_w, crow as f32 * row_h);
-                painter.rect_filled(
-                    egui::Rect::from_min_size(pos, egui::vec2(char_w, row_h)),
-                    0.0,
-                    egui::Color32::from_rgba_unmultiplied(88, 166, 255, 90),
-                );
-            }
-        }
     }
 
     fn system_panel(&mut self, ui: &mut egui::Ui) {
