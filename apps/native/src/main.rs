@@ -483,6 +483,10 @@ struct App {
     active_id: String,
     terminal_focused: bool,
     font_size: f32,
+    /// 行高倍数（x100，100 = 1.0）。
+    line_height: u32,
+    /// 字间距（像素）。
+    letter_spacing: f32,
 
     metrics: Option<Metrics>,
     metrics_pending: bool,
@@ -512,6 +516,8 @@ struct App {
     cmd_history: Vec<String>,
     /// 命令栏当前打开的弹层。
     cmd_popup: CmdPopup,
+    /// 当前强调色（#RRGGBB，空 = 默认）。
+    accent_hex: String,
     /// 目录面板的新建目录输入（None = 未开启）。
     new_dir_name: Option<String>,
     /// 目录面板的上传本地路径输入（None = 未开启）。
@@ -532,6 +538,10 @@ impl App {
 
         let view = store.settings_view();
         let font_size = view.font_size.max(9) as f32;
+        let line_height = view.line_height.clamp(80, 200);
+        let letter_spacing = view.letter_spacing.min(8) as f32;
+        // 应用自定义强调色
+        theme::set_accent(theme::parse_hex(&view.accent));
         // 初始按设置里的策略决定；跟随系统时会在首帧由 ensure 与系统对齐。
         let mode = theme::ThemeMode::from_str(&view.theme_mode);
         theme::set_light(match mode {
@@ -570,6 +580,8 @@ impl App {
             active_id: String::new(),
             terminal_focused: false,
             font_size,
+            line_height,
+            letter_spacing,
             metrics: None,
             metrics_pending: false,
             files: FilesUi::default(),
@@ -594,6 +606,7 @@ impl App {
             keepalive_input: view.keepalive_interval.to_string(),
             cmd_history: Vec::new(),
             cmd_popup: CmdPopup::None,
+            accent_hex: view.accent.clone(),
             new_dir_name: None,
             upload_path: None,
             send: SendUi::default(),
@@ -2464,12 +2477,15 @@ impl App {
         let status = term.status;
         let hint = term.message.clone();
         let font = egui::FontId::monospace(self.font_size);
-        let (char_w, row_h) = ui.ctx().fonts(|f| {
+        let (base_w, base_h) = ui.ctx().fonts(|f| {
             (
                 f.glyph_width(&font, 'M').max(1.0),
                 f.row_height(&font).max(1.0),
             )
         });
+        // 字间距 / 行高按设置在界面里生效
+        let char_w = base_w + self.letter_spacing;
+        let row_h = base_h * (self.line_height as f32 / 100.0);
 
         let available = ui.available_size();
         let cols = ((available.x / char_w).floor() as u16).max(20);
@@ -3391,6 +3407,7 @@ impl App {
         let mut open = true;
         let mut save = false;
         let mut browse = false;
+        let mut accent_pick: Option<Option<egui::Color32>> = None;
 
         egui::Window::new("设置")
             .open(&mut open)
@@ -3505,17 +3522,68 @@ impl App {
                                             }
                                         }
                                     });
-                                    ui.add_space(16.0);
+                                    ui.add_space(14.0);
+                                    field_caption(ui, "主题强调色");
+                                    ui.horizontal(|ui| {
+                                        const SWATCHES: [(&str, u32); 7] = [
+                                            ("默认", 0x2f81f7),
+                                            ("蓝", 0x2f81f7),
+                                            ("紫", 0xa371f7),
+                                            ("绿", 0x3fb950),
+                                            ("橙", 0xff8c42),
+                                            ("粉", 0xff7ab6),
+                                            ("红", 0xf85149),
+                                        ];
+                                        for (idx, (label, hex)) in SWATCHES.iter().enumerate() {
+                                            let color = egui::Color32::from_rgb(
+                                                ((hex >> 16) & 0xff) as u8,
+                                                ((hex >> 8) & 0xff) as u8,
+                                                (hex & 0xff) as u8,
+                                            );
+                                            let (rect, resp) = ui.allocate_exact_size(
+                                                egui::vec2(22.0, 22.0),
+                                                egui::Sense::click(),
+                                            );
+                                            ui.painter().circle_filled(rect.center(), 9.0, color);
+                                            if theme::accent() == color {
+                                                ui.painter().circle_stroke(
+                                                    rect.center(),
+                                                    10.5,
+                                                    egui::Stroke::new(2.0_f32, theme::text()),
+                                                );
+                                            }
+                                            if resp.on_hover_text(*label).clicked() {
+                                                accent_pick = Some(if idx == 0 {
+                                                    None
+                                                } else {
+                                                    Some(color)
+                                                });
+                                            }
+                                        }
+                                    });
+
+                                    ui.add_space(14.0);
                                     field_caption(ui, "终端字号");
                                     ui.add(
                                         egui::Slider::new(&mut self.font_size, 9.0..=28.0)
                                             .step_by(1.0),
                                     );
+                                    ui.add_space(8.0);
+                                    field_caption(ui, "行高（100 = 1.0 倍）");
+                                    ui.add(egui::Slider::new(&mut self.line_height, 80..=200));
+                                    ui.add_space(8.0);
+                                    field_caption(ui, "字间距（像素）");
+                                    ui.add(
+                                        egui::Slider::new(&mut self.letter_spacing, 0.0..=8.0)
+                                            .step_by(0.5),
+                                    );
                                     ui.add_space(6.0);
                                     ui.label(
-                                        egui::RichText::new("终端内可用 Ctrl + 滚轮缩放字号。")
-                                            .size(11.0)
-                                            .color(theme::text_dim()),
+                                        egui::RichText::new(
+                                            "终端内可用 Ctrl + 滚轮缩放字号；行高/字距即时生效。",
+                                        )
+                                        .size(11.0)
+                                        .color(theme::text_dim()),
                                     );
                                 }
                                 SettingsTab::Host => {
@@ -3687,6 +3755,14 @@ impl App {
                 ui.add_space(8.0);
             });
 
+        if let Some(choice) = accent_pick {
+            theme::set_accent(choice);
+            let hex = choice
+                .map(|c| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b()))
+                .unwrap_or_default();
+            self.accent_hex = hex;
+            theme::apply(ctx);
+        }
         if browse {
             let start = PathBuf::from(self.data_dir_input.trim());
             self.dir_picker = Some(DirPicker::new(DirTarget::Settings, start));
@@ -3696,6 +3772,9 @@ impl App {
             let dir = self.data_dir_input.trim().to_string();
             view.data_dir = if dir.is_empty() { None } else { Some(dir) };
             view.font_size = self.font_size.round() as u32;
+            view.line_height = self.line_height;
+            view.letter_spacing = self.letter_spacing.round() as u32;
+            view.accent = self.accent_hex.clone();
             view.keepalive_interval = self.keepalive_input.trim().parse().unwrap_or(30);
             if let Ok(p) = self.mcp_ui.port.trim().parse::<u16>() {
                 view.mcp_port = p;

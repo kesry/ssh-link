@@ -113,6 +113,28 @@ impl ThemeMode {
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
 
+/// 用户自定义强调色（None = 用主题默认）。
+static ACCENT_OVERRIDE: std::sync::Mutex<Option<egui::Color32>> = std::sync::Mutex::new(None);
+
+/// 设置自定义强调色；传 None 恢复默认。
+pub fn set_accent(color: Option<egui::Color32>) {
+    if let Ok(mut guard) = ACCENT_OVERRIDE.lock() {
+        *guard = color;
+    }
+}
+
+/// 解析 #RRGGBB。
+pub fn parse_hex(value: &str) -> Option<egui::Color32> {
+    let v = value.trim().trim_start_matches('#');
+    if v.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&v[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&v[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&v[4..6], 16).ok()?;
+    Some(egui::Color32::from_rgb(r, g, b))
+}
+
 pub fn is_light() -> bool {
     LIGHT_MODE.load(Ordering::Relaxed)
 }
@@ -154,6 +176,11 @@ pub fn text_dim() -> egui::Color32 {
     tokens().text_dim
 }
 pub fn accent() -> egui::Color32 {
+    if let Ok(guard) = ACCENT_OVERRIDE.lock() {
+        if let Some(color) = *guard {
+            return color;
+        }
+    }
     tokens().accent
 }
 pub fn accent_hover() -> egui::Color32 {
