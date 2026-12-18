@@ -1106,6 +1106,7 @@ impl App {
     // --- 录屏 ---------------------------------------------------------------
 
     fn toggle_recording(&mut self) {
+        let store = self.store.clone();
         let Some(term) = self.active_mut() else {
             return;
         };
@@ -1113,7 +1114,7 @@ impl App {
             let Some(rec) = term.recording.take() else {
                 return;
             };
-            match save_recording(&self.store, &term.name, term.grid, &rec) {
+            match save_recording(&store, &term.name, term.grid, &rec) {
                 Ok(path) => self.status_line = format!("录屏已保存：{path}"),
                 Err(e) => self.status_line = format!("保存录屏失败：{e}"),
             }
@@ -1651,9 +1652,7 @@ impl App {
 
     /// 点击「发送」：把未发送的命令排进队列。
     fn start_send(&mut self) {
-        let connected = self
-            .active
-            .as_ref()
+        let connected = self.active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         if !connected {
@@ -1742,9 +1741,7 @@ impl App {
     /// 底部批量发送面板（对齐 Web 版 SendPanel）。
     /// 发送面板（.send-panel）：控制行 + 页签 + 编辑区。
     fn send_panel(&mut self, ui: &mut egui::Ui) {
-        let connected = self
-            .active
-            .as_ref()
+        let connected = self.active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         ui.painter()
@@ -1904,9 +1901,7 @@ impl App {
     }
 
     fn command_bar(&mut self, ui: &mut egui::Ui) {
-        let connected = self
-            .active
-            .as_ref()
+        let connected = self.active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         ui.painter()
@@ -2435,9 +2430,7 @@ impl App {
 
     /// 目录面板（.dir-panel）：面板头 + 列表 + 底部统计。
     fn files_panel(&mut self, ui: &mut egui::Ui) {
-        let connected = self
-            .active
-            .as_ref()
+        let connected = self.active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         let mut do_parent = false;
