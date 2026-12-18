@@ -1497,7 +1497,10 @@ impl App {
             .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        let recording = self.active().map(|t| t.recording.is_some()).unwrap_or(false);
+        let recording = self
+            .active()
+            .map(|t| t.recording.is_some())
+            .unwrap_or(false);
 
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
@@ -1542,15 +1545,13 @@ impl App {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = 7.0;
                                         ui.label(egui::RichText::new("●").size(8.0).color(dot));
-                                        ui.label(
-                                            egui::RichText::new(name)
-                                                .size(12.5)
-                                                .color(if is_active {
-                                                    theme::text()
-                                                } else {
-                                                    theme::text_dim()
-                                                }),
-                                        );
+                                        ui.label(egui::RichText::new(name).size(12.5).color(
+                                            if is_active {
+                                                theme::text()
+                                            } else {
+                                                theme::text_dim()
+                                            },
+                                        ));
                                     });
                                 });
                             let tab_rect = tab.response.rect;
@@ -1608,7 +1609,8 @@ impl App {
                 if tool_button(ui, "断开", connected).clicked() {
                     self.disconnect();
                 }
-                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked() {
+                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked()
+                {
                     self.toggle_recording();
                 }
                 if tool_button(ui, "MCP", true).clicked() {
@@ -1652,7 +1654,8 @@ impl App {
 
     /// 点击「发送」：把未发送的命令排进队列。
     fn start_send(&mut self) {
-        let connected = self.active()
+        let connected = self
+            .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         if !connected {
@@ -1741,7 +1744,8 @@ impl App {
     /// 底部批量发送面板（对齐 Web 版 SendPanel）。
     /// 发送面板（.send-panel）：控制行 + 页签 + 编辑区。
     fn send_panel(&mut self, ui: &mut egui::Ui) {
-        let connected = self.active()
+        let connected = self
+            .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         ui.painter()
@@ -1901,7 +1905,8 @@ impl App {
     }
 
     fn command_bar(&mut self, ui: &mut egui::Ui) {
-        let connected = self.active()
+        let connected = self
+            .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         ui.painter()
@@ -2430,7 +2435,8 @@ impl App {
 
     /// 目录面板（.dir-panel）：面板头 + 列表 + 底部统计。
     fn files_panel(&mut self, ui: &mut egui::Ui) {
-        let connected = self.active()
+        let connected = self
+            .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
         let mut do_parent = false;
