@@ -456,6 +456,8 @@ struct App {
     cmd_input: String,
     /// 主机面板搜索关键字。
     host_filter: String,
+    /// 主题策略（跟随系统 / 深色 / 浅色）。
+    theme_mode: theme::ThemeMode,
     send: SendUi,
 }
 
@@ -472,8 +474,13 @@ impl App {
 
         let view = store.settings_view();
         let font_size = view.font_size.max(9) as f32;
-        // 只有显式设为 light 才用浅色；其余（含历史空值）按深色处理。
-        theme::set_light(view.theme.eq_ignore_ascii_case("light"));
+        // 初始按设置里的策略决定；跟随系统时会在首帧由 ensure 与系统对齐。
+        let mode = theme::ThemeMode::from_str(&view.theme_mode);
+        theme::set_light(match mode {
+            theme::ThemeMode::Light => true,
+            theme::ThemeMode::Dark => false,
+            theme::ThemeMode::System => false,
+        });
         let locked = store.is_locked();
         // 未设置过主密码 → 先进「初始化」页，设置数据目录与主密码。
         let needs_setup = !store.has_password();
@@ -524,6 +531,7 @@ impl App {
             right_tab: RightTab::None,
             cmd_input: String::new(),
             host_filter: String::new(),
+            theme_mode: theme::ThemeMode::from_str(&view.theme_mode),
             send: SendUi::default(),
         };
         if !app.locked && !app.needs_setup {
@@ -534,15 +542,32 @@ impl App {
 
     // --- 数据 ---------------------------------------------------------------
 
-    /// 切换主题后写入设置，下次启动沿用。
-    fn save_theme(&mut self, light: bool) {
+    /// 切换主题策略并持久化（同时写 theme，保证 Web 端一致）。
+    fn set_theme_mode(&mut self, ctx: &egui::Context, mode: theme::ThemeMode) {
+        self.theme_mode = mode;
         let mut view = self.store.settings_view();
-        view.theme = if light {
-            "light".to_string()
-        } else {
-            "dark".to_string()
+        view.theme_mode = mode.as_str().to_string();
+        view.theme = match mode {
+            theme::ThemeMode::Light => "light".to_string(),
+            theme::ThemeMode::Dark => "dark".to_string(),
+            // 跟随系统时保留当前实际效果，Web 端仍按明暗两端处理
+            theme::ThemeMode::System => {
+                if theme::is_light() {
+                    "light".to_string()
+                } else {
+                    "dark".to_string()
+                }
+            }
         };
         let _ = self.store.save_settings(view);
+        // 立即见效
+        let want_light = match mode {
+            theme::ThemeMode::Light => true,
+            theme::ThemeMode::Dark => false,
+            theme::ThemeMode::System => !ctx.style().visuals.dark_mode,
+        };
+        theme::set_light(want_light);
+        theme::apply(ctx);
     }
 
     fn reload_hosts(&mut self) {
@@ -1337,10 +1362,12 @@ impl App {
                 let light = theme::is_light();
                 let glyph = if light { "☀" } else { "☾" };
                 if icon_action(ui, glyph, "切换主题").clicked() {
-                    let next_light = !light;
-                    theme::set_light(next_light);
-                    theme::apply(ui.ctx());
-                    self.save_theme(next_light);
+                    let next = if light {
+                        theme::ThemeMode::Dark
+                    } else {
+                        theme::ThemeMode::Light
+                    };
+                    self.set_theme_mode(ui.ctx(), next);
                 }
                 if icon_action(ui, "▶", "快速连接").clicked() {
                     self.editor = Some(HostEditor::blank());
@@ -2764,7 +2791,28 @@ impl App {
                         }
                     }
                 });
-                ui.add_space(8.0);
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("主题")
+                        .size(11.5)
+                        .color(theme::text_dim()),
+                );
+                ui.horizontal(|ui| {
+                    for mode in [
+                        theme::ThemeMode::System,
+                        theme::ThemeMode::Dark,
+                        theme::ThemeMode::Light,
+                    ] {
+                        if ui
+                            .selectable_label(self.theme_mode == mode, mode.label())
+                            .clicked()
+                        {
+                            self.set_theme_mode(ui.ctx(), mode);
+                        }
+                    }
+                });
+
+                ui.add_space(10.0);
                 ui.label("终端字号");
                 ui.add(egui::Slider::new(&mut self.font_size, 9.0..=28.0).step_by(1.0));
             });
@@ -2774,13 +2822,8 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // eframe 会在系统主题变化、窗口事件时重置 visuals，被系统浅色主题覆盖。
-        // 检测到不一致才重新应用，避免每帧重建样式。
-        if ctx.style().visuals.panel_fill != theme::bg()
-            || ctx.style().visuals.extreme_bg_color != theme::bg_elev_2()
-        {
-            theme::apply(ctx);
-        }
+        // 跟随系统 / 固定主题：与当前 visuals 不一致时重新应用样式。
+        theme::ensure(ctx, self.theme_mode);
         self.pump_session_events();
         self.pump_send_queue();
         self.pump_ui_msgs();

@@ -71,6 +71,59 @@ const LIGHT: Tokens = Tokens {
 
 static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
 
+/// 主题策略：跟随系统 / 固定深色 / 固定浅色。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ThemeMode {
+    System,
+    Dark,
+    Light,
+}
+
+impl ThemeMode {
+    pub fn from_str(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "dark" => Self::Dark,
+            "light" => Self::Light,
+            _ => Self::System,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "跟随系统",
+            Self::Dark => "深色",
+            Self::Light => "浅色",
+        }
+    }
+}
+
+/// 让实际样式与期望主题对齐（返回是否重新应用过样式）。
+///
+/// 默认跟随系统：eframe 会在系统主题变化时重置 visuals，这里检测到不一致就按
+/// 当前令牌重新应用；用户显式选深/浅色时同样以用户选择为准。
+pub fn ensure(ctx: &egui::Context, mode: ThemeMode) -> bool {
+    let visual_light = !ctx.style().visuals.dark_mode;
+    let want_light = match mode {
+        ThemeMode::System => visual_light,
+        ThemeMode::Dark => false,
+        ThemeMode::Light => true,
+    };
+    if want_light != is_light() || visual_light != is_light() {
+        set_light(want_light);
+        apply(ctx);
+        return true;
+    }
+    false
+}
+
 /// 当前是否为浅色主题。
 pub fn is_light() -> bool {
     LIGHT_MODE.load(Ordering::Relaxed)
@@ -142,13 +195,6 @@ pub fn radius_ctrl() -> f32 {
 /// 把令牌应用到 egui 全局样式。
 pub fn apply(ctx: &egui::Context) {
     let t = tokens();
-    // 关键：显式声明主题偏好，否则 eframe 会跟随系统（Windows 浅色）把控件刷成白底，
-    // 于是深色面板里出现白色输入框。
-    ctx.set_theme(if is_light() {
-        egui::ThemePreference::Light
-    } else {
-        egui::ThemePreference::Dark
-    });
     let mut style = (*ctx.style()).clone();
     style.visuals = if is_light() {
         egui::Visuals::light()
