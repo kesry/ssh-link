@@ -316,15 +316,13 @@ fn device_state_via_host(serial: &str) -> Option<String> {
 async fn device_state(serial: &str) -> Option<String> {
     // 1) adb host 协议（阻塞套接字放到 blocking 线程，外层加超时）
     let serial_a = serial.to_string();
-    if let Ok(join) = tokio::time::timeout(
+    if let Ok(Ok(Some(state))) = tokio::time::timeout(
         Duration::from_millis(2000),
         tokio::task::spawn_blocking(move || device_state_via_host(&serial_a)),
     )
     .await
     {
-        if let Ok(Some(state)) = join {
-            return Some(state);
-        }
+        return Some(state);
     }
 
     // 2) 兜底 `adb -s <serial> get-state`，硬超时 3 秒（关键：绝不允许无限阻塞）
