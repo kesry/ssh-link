@@ -281,21 +281,25 @@ async fn wait_authorized(
     session_id: &str,
     events: &mpsc::UnboundedSender<SessionEvent>,
 ) -> Result<(), String> {
-    // 240 × 500ms = 2 minutes, long enough to walk over to the phone.
-    const ATTEMPTS: u32 = 240;
+    // 60 × 500ms = 30s：足够去手机上点授权，又不会让人对着转圈干等两分钟。
+    const ATTEMPTS: u32 = 60;
     let mut last_state = String::new();
 
     for attempt in 0..ATTEMPTS {
         match device_state(serial) {
             Some(state) if state == "device" => return Ok(()),
             Some(state) => {
-                // Only re-announce when the state actually changes.
-                if state != last_state {
-                    last_state = state.clone();
+                last_state = state.clone();
+                // 每秒刷新一次提示，让界面始终能看到当前进展/原因。
+                if attempt % 2 == 0 {
                     let _ = events.send(SessionEvent::Status {
                         id: session_id.to_string(),
                         status: SessionStatus::Connecting,
-                        message: state_hint(&state),
+                        message: format!(
+                            "{}（已等待 {}s）",
+                            state_hint(&state),
+                            attempt / 2
+                        ),
                     });
                 }
             }
@@ -373,6 +377,31 @@ pub async fn run_adb_session(
             return;
         }
     };
+
+    // 给 adb 一点时间：设备离线、未授权、端口被占用时它会立刻退出并打印原因，
+    // 这里提前捕获，避免界面一直停在「正在连接」。
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    if let Ok(Some(status)) = child.try_wait() {
+        let mut detail = String::new();
+        if let Some(mut err) = child.stderr.take() {
+            let mut buf = String::new();
+            let _ = err.read_to_string(&mut buf);
+            detail = buf.trim().to_string();
+        }
+        let message = if detail.is_empty() {
+            format!(
+                "adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试"
+            )
+        } else {
+            format!("adb shell 启动失败：{detail}")
+        };
+        let _ = events.send(SessionEvent::Status {
+            id: session_id.clone(),
+            status: SessionStatus::Error,
+            message,
+        });
+        return;
+    }
 
     let _ = events.send(SessionEvent::Status {
         id: session_id.clone(),
