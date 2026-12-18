@@ -93,7 +93,9 @@ fn resolve_adb() -> String {
                 for candidate in [
                     std::path::Path::new(&root).join("platform-tools").join(exe),
                     std::path::Path::new(&root).join(exe),
-                    std::path::Path::new(&root).join("platform-tools").join("adb"),
+                    std::path::Path::new(&root)
+                        .join("platform-tools")
+                        .join("adb"),
                 ] {
                     if candidate.is_file() {
                         return candidate.to_string_lossy().to_string();
