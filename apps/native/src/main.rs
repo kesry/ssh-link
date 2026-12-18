@@ -2418,23 +2418,24 @@ impl App {
                     let header = ui
                         .horizontal(|ui| {
                             ui.add_space(8.0);
-                            ui.label(
-                                egui::RichText::new("▾").size(10.0).color(theme::text_dim()),
-                            );
+                            ui.label(egui::RichText::new("▾").size(10.0).color(theme::text_dim()));
                             ui.label(
                                 egui::RichText::new(name.as_str())
                                     .size(12.0)
                                     .strong()
                                     .color(theme::text_dim()),
                             );
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.add_space(10.0);
-                                ui.label(
-                                    egui::RichText::new(list.len().to_string())
-                                        .size(11.0)
-                                        .color(theme::text_dim()),
-                                );
-                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add_space(10.0);
+                                    ui.label(
+                                        egui::RichText::new(list.len().to_string())
+                                            .size(11.0)
+                                            .color(theme::text_dim()),
+                                    );
+                                },
+                            );
                         })
                         .response
                         .interact(egui::Sense::click());
@@ -3156,14 +3157,13 @@ impl App {
         .open(&mut open)
         .resizable(false)
         .default_width(440.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::bg_panel())
-                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
-                    .rounding(egui::Rounding::same(theme::radius()))
-                    .inner_margin(egui::Margin::same(16.0)),
-            )
-
+        .frame(
+            egui::Frame::none()
+                .fill(theme::bg_panel())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                .rounding(egui::Rounding::same(theme::radius()))
+                .inner_margin(egui::Margin::same(16.0)),
+        )
         .show(ctx, |ui| {
             ui.label("名称");
             ui.text_edit_singleline(&mut editor.name);
@@ -3269,14 +3269,13 @@ impl App {
                 .open(&mut open)
                 .resizable(false)
                 .default_width(500.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::bg_panel())
-                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
-                    .rounding(egui::Rounding::same(theme::radius()))
-                    .inner_margin(egui::Margin::same(16.0)),
-            )
-
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::bg_panel())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                        .rounding(egui::Rounding::same(theme::radius()))
+                        .inner_margin(egui::Margin::same(16.0)),
+                )
                 .show(ctx, |ui| {
                     ui.label("转发类型");
                     ui.horizontal(|ui| {
@@ -3355,14 +3354,13 @@ impl App {
                 .open(&mut open)
                 .resizable(false)
                 .default_width(440.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::bg_panel())
-                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
-                    .rounding(egui::Rounding::same(theme::radius()))
-                    .inner_margin(egui::Margin::same(16.0)),
-            )
-
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::bg_panel())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                        .rounding(egui::Rounding::same(theme::radius()))
+                        .inner_margin(egui::Margin::same(16.0)),
+                )
                 .show(ctx, |ui| {
                     if ui.button("重新扫描").clicked() {
                         refresh = true;
@@ -3419,14 +3417,13 @@ impl App {
                 .open(&mut open)
                 .resizable(false)
                 .default_width(480.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::bg_panel())
-                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
-                    .rounding(egui::Rounding::same(theme::radius()))
-                    .inner_margin(egui::Margin::same(16.0)),
-            )
-
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::bg_panel())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                        .rounding(egui::Rounding::same(theme::radius()))
+                        .inner_margin(egui::Margin::same(16.0)),
+                )
                 .show(ctx, |ui| {
                     ui.label("供本机 AI 客户端调用，授权有有效期。");
                     ui.horizontal(|ui| {
