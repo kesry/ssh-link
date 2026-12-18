@@ -318,9 +318,17 @@ struct DirPicker {
 
 impl DirPicker {
     fn new(target: DirTarget, start: PathBuf) -> Self {
+        // 目标目录可能还不存在（新建数据目录），从最近的已存在祖先开始浏览。
+        let mut path = start;
+        while !path.exists() {
+            match path.parent() {
+                Some(parent) if parent != path => path = parent.to_path_buf(),
+                _ => break,
+            }
+        }
         let mut picker = Self {
             target,
-            path: start,
+            path,
             dirs: Vec::new(),
             error: String::new(),
         };
@@ -331,6 +339,10 @@ impl DirPicker {
     fn reload(&mut self) {
         self.dirs.clear();
         self.error.clear();
+        if !self.path.exists() {
+            self.error = "该目录还不存在，确认后将自动创建".to_string();
+            return;
+        }
         match std::fs::read_dir(&self.path) {
             Ok(entries) => {
                 for entry in entries.flatten() {
@@ -1195,15 +1207,10 @@ impl App {
                 ui.horizontal(|ui| {
                     let input_w = (ui.available_width() - 64.0).max(120.0);
                     ui.add_sized(
-                        [input_w, 30.0],
+                        [input_w, theme::CONTROL_H],
                         egui::TextEdit::singleline(&mut self.data_dir_new),
                     );
-                    if ui
-                        .add_sized(
-                            [58.0, 30.0],
-                            egui::Button::new(egui::RichText::new("浏览…").size(12.0)),
-                        )
-                        .clicked()
+                    if secondary_button(ui, "浏览…", 62.0).clicked()
                     {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
@@ -1212,7 +1219,7 @@ impl App {
 
                 field_label(ui, "主密码");
                 ui.add_sized(
-                    [ui.available_width(), 30.0],
+                    [ui.available_width(), theme::CONTROL_H],
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
                         .hint_text("至少 4 位字符"),
@@ -1220,14 +1227,14 @@ impl App {
 
                 field_label(ui, "确认主密码");
                 ui.add_sized(
-                    [ui.available_width(), 30.0],
+                    [ui.available_width(), theme::CONTROL_H],
                     egui::TextEdit::singleline(&mut self.password2)
                         .password(true)
                         .hint_text("再次输入以确认"),
                 );
 
                 ui.add_space(18.0);
-                if primary_button(ui, "完成初始化", 34.0).clicked() {
+                if primary_button(ui, "完成初始化", 30.0).clicked() {
                     self.try_setup();
                 }
 
@@ -1267,7 +1274,7 @@ impl App {
 
                 field_label(ui, "主密码");
                 let resp = ui.add_sized(
-                    [ui.available_width(), 30.0],
+                    [ui.available_width(), theme::CONTROL_H],
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
                         .hint_text("主密码"),
@@ -1275,7 +1282,7 @@ impl App {
                 let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
 
                 ui.add_space(18.0);
-                let clicked = primary_button(ui, "解锁", 34.0).clicked();
+                let clicked = primary_button(ui, "解锁", 30.0).clicked();
                 if entered || clicked {
                     self.try_unlock();
                 }
@@ -1293,21 +1300,37 @@ impl App {
     }
 
     /// 自绘标题栏：左侧红黄绿三色点 + 品牌区，右侧功能图标。
-    fn title_bar(&mut self, ui: &mut egui::Ui) {
+    /// macOS 风格标题栏：左侧红黄绿窗点 + 居中标题 + 右侧功能图标。
+    /// 任何界面状态（初始化 / 解锁 / 主界面）都会绘制，因此窗口始终可拖动。
+    fn chrome(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
         ui.painter().hline(
             rect.x_range(),
             rect.bottom() - 0.5,
-            egui::Stroke::new(1.0_f32, theme::border()),
+            egui::Stroke::new(1.0_f32, theme::border_subtle()),
         );
 
+        // 先在整条标题栏上注册拖拽交互（随后绘制的按钮会盖在上面，优先级更高）
+        let drag = ui.interact(
+            rect,
+            egui::Id::new("chrome_drag"),
+            egui::Sense::click_and_drag(),
+        );
+        if drag.drag_started() || drag.dragged() {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+        if drag.double_clicked() {
+            let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+        }
+
         ui.horizontal_centered(|ui| {
-            ui.add_space(8.0);
-            // 三色窗口按钮（macOS 风格，与 Web 版一致）
+            ui.add_space(12.0);
             let close = window_dot(ui, egui::Color32::from_rgb(0xff, 0x5f, 0x57), "关闭");
             let min = window_dot(ui, egui::Color32::from_rgb(0xfe, 0xbc, 0x2e), "最小化");
-            let max = window_dot(ui, egui::Color32::from_rgb(0x28, 0xc8, 0x40), "最大化");
+            let max = window_dot(ui, egui::Color32::from_rgb(0x28, 0xc8, 0x40), "全屏");
             if close.clicked() {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -1321,62 +1344,39 @@ impl App {
                     .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
             }
 
-            ui.add_space(6.0);
-            // 拖拽区：图标 + 标题 + 副标题
-            let drag = ui
-                .horizontal(|ui| {
-                    ui.label(egui::RichText::new("⚡").size(14.0).color(theme::accent()));
-                    ui.label(
-                        egui::RichText::new("SSH LINK")
-                            .strong()
-                            .size(13.0)
-                            .color(theme::text()),
-                    );
-                    ui.label(
-                        egui::RichText::new("VPS 远程终端 · 串口")
-                            .size(11.5)
-                            .color(theme::text_dim()),
-                    );
-                })
-                .response
-                .interact(egui::Sense::click_and_drag());
-
-            if drag.drag_started() || drag.dragged() {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            // 主界面状态下才有右侧功能入口
+            if !(self.needs_setup || self.locked) {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(10.0);
+                    if icon_action(ui, "⚙", "设置").clicked() {
+                        self.show_settings = !self.show_settings;
+                    }
+                    let light = theme::is_light();
+                    if icon_action(ui, if light { "☀" } else { "☾" }, "切换主题").clicked() {
+                        let next = if light {
+                            theme::ThemeMode::Dark
+                        } else {
+                            theme::ThemeMode::Light
+                        };
+                        self.set_theme_mode(ui.ctx(), next);
+                    }
+                    if icon_action(ui, "▶", "快速连接").clicked() {
+                        self.editor = Some(HostEditor::blank());
+                    }
+                });
             }
-            if drag.double_clicked() {
-                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-            }
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(8.0);
-                if icon_action(ui, "⚙", "设置").clicked() {
-                    self.show_settings = !self.show_settings;
-                }
-                if icon_action(ui, "🔔", "通知").clicked() {
-                    self.right_tab = RightTab::System;
-                    self.refresh_metrics_if_needed();
-                }
-                let light = theme::is_light();
-                let glyph = if light { "☀" } else { "☾" };
-                if icon_action(ui, glyph, "切换主题").clicked() {
-                    let next = if light {
-                        theme::ThemeMode::Dark
-                    } else {
-                        theme::ThemeMode::Light
-                    };
-                    self.set_theme_mode(ui.ctx(), next);
-                }
-                if icon_action(ui, "▶", "快速连接").clicked() {
-                    self.editor = Some(HostEditor::blank());
-                }
-            });
         });
+
+        // 居中标题（macOS 标题栏居中显示应用名）
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "SSH LINK",
+            egui::FontId::proportional(13.0),
+            theme::text(),
+        );
     }
 
-    /// 会话标签 + 右侧工具条。
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let connected = self
             .active
@@ -1404,27 +1404,20 @@ impl App {
                     let name = term.name.clone();
                     let dot = status_color(term.status);
                     egui::Frame::none()
-                        .fill(theme::bg())
-                        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
-                        .rounding(egui::Rounding {
-                            nw: 8.0,
-                            ne: 8.0,
-                            sw: 0.0,
-                            se: 0.0,
-                        })
-                        .inner_margin(egui::Margin::symmetric(10.0, 6.0))
+                        .fill(theme::bg_panel())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
+                        .rounding(egui::Rounding::same(theme::radius_ctrl()))
+                        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new("●").size(8.0).color(dot));
-                                ui.label(egui::RichText::new(name).size(12.5));
+                                ui.label(
+                                    egui::RichText::new(name)
+                                        .size(12.5)
+                                        .color(theme::text()),
+                                );
                             });
                         });
-                    // 激活态下沿高亮
-                    let bar = egui::Rect::from_min_max(
-                        egui::pos2(rect.left() + 6.0, rect.bottom() - 2.0),
-                        egui::pos2(rect.left() + 190.0, rect.bottom()),
-                    );
-                    ui.painter().rect_filled(bar, 0.0, theme::accent());
                     if recording {
                         ui.label(
                             egui::RichText::new("● REC")
@@ -1876,7 +1869,7 @@ impl App {
                             egui::Color32::TRANSPARENT
                         })
                         .rounding(egui::Rounding::same(theme::radius_ctrl()))
-                        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(
@@ -1889,7 +1882,11 @@ impl App {
                                         egui::RichText::new(title)
                                             .size(12.5)
                                             .strong()
-                                            .color(theme::text()),
+                                            .color(if is_sel {
+                                                theme::accent()
+                                            } else {
+                                                theme::text()
+                                            }),
                                     );
                                     ui.label(
                                         egui::RichText::new(sub)
@@ -2832,6 +2829,12 @@ impl eframe::App for App {
         }
         ctx.request_repaint_after(Duration::from_millis(50));
 
+        // 标题栏在锁定态也要画：否则窗口没有可拖动区域，无法移动。
+        egui::TopBottomPanel::top("chrome")
+            .exact_height(theme::CHROME_H)
+            .frame(egui::Frame::none().fill(theme::bg_elev()))
+            .show(ctx, |ui| self.chrome(ui));
+
         if self.needs_setup || self.locked {
             self.unlock_screen(ctx);
             // 初始化页里点「浏览…」同样需要把选择器画出来
@@ -2840,18 +2843,13 @@ impl eframe::App for App {
             return;
         }
 
-        egui::TopBottomPanel::top("title")
-            .exact_height(40.0)
-            .frame(egui::Frame::none().fill(theme::bg_elev()))
-            .show(ctx, |ui| self.title_bar(ui));
-
         egui::TopBottomPanel::top("tabs")
-            .exact_height(34.0)
+            .exact_height(theme::TABBAR_H)
             .frame(egui::Frame::none().fill(theme::bg_elev()))
             .show(ctx, |ui| self.tab_bar(ui));
 
         egui::TopBottomPanel::bottom("status")
-            .exact_height(26.0)
+            .exact_height(theme::STATUSBAR_H)
             .frame(egui::Frame::none().fill(theme::bg_elev()))
             .show(ctx, |ui| self.status_bar(ui));
 
@@ -2889,7 +2887,7 @@ impl eframe::App for App {
                     .frame(egui::Frame::none().fill(theme::bg_elev()))
                     .show_inside(ui, |ui| self.send_panel(ui));
                 egui::TopBottomPanel::bottom("cmdbar")
-                    .exact_height(38.0)
+                    .exact_height(theme::COMMAND_H)
                     .frame(egui::Frame::none().fill(theme::bg_elev()))
                     .show_inside(ui, |ui| self.command_bar(ui));
                 egui::Frame::none()
@@ -3039,24 +3037,35 @@ fn primary_button(ui: &mut egui::Ui, text: &str, height: f32) -> egui::Response 
         [width, height],
         egui::Button::new(
             egui::RichText::new(text)
-                .size(12.5)
+                .size(13.0)
                 .color(egui::Color32::WHITE),
         )
-        .fill(theme::accent()),
+        .fill(theme::accent())
+        .rounding(egui::Rounding::same(theme::radius_ctrl())),
     )
 }
 
-/// 登录 / 初始化页共用的居中卡片。
+/// 次级按钮（macOS：白底细边）。
+fn secondary_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
+    ui.add_sized(
+        [width, theme::CONTROL_H],
+        egui::Button::new(egui::RichText::new(text).size(12.5))
+            .fill(theme::bg_elev_2())
+            .rounding(egui::Rounding::same(theme::radius_ctrl())),
+    )
+}
+
+/// 登录 / 初始化页共用的居中卡片（macOS 弹窗观感）。
 fn auth_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space((ui.available_height() * 0.20).max(48.0));
+    ui.add_space((ui.available_height() * 0.22).max(40.0));
     ui.vertical_centered(|ui| {
         egui::Frame::none()
             .fill(theme::bg_panel())
-            .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+            .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
             .rounding(egui::Rounding::same(theme::radius()))
-            .inner_margin(egui::Margin::same(26.0))
+            .inner_margin(egui::Margin::symmetric(28.0, 26.0))
             .show(ui, |ui| {
-                ui.set_width(360.0);
+                ui.set_width(340.0);
                 add(ui);
             });
     });

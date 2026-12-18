@@ -1,21 +1,21 @@
-//! 设计令牌与全局样式。
+//! macOS 风格设计令牌与全局样式。
 //!
-//! 数值完全对应 Web 版 `src/styles.css` 里的 CSS 变量，深/浅两套主题都可切换。
-//! 之所以用「全局当前主题 + 访问函数」而不是传参，是为了避免把 tokens 传遍
-//! 每个绘制函数（egui 里调用点非常多）。
-
-#![allow(dead_code)]
+//! 深/浅两套配色对齐 macOS（系统蓝 #007AFF / #0A84FF、窗口灰、卡片白、
+//! 圆角 10–12、控件圆角 8），并提供跟随系统 / 固定深色 / 固定浅色三种策略。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
 
-/// 一套主题的全部颜色与尺寸。
 #[derive(Clone, Copy)]
 pub struct Tokens {
+    /// 窗口底色（内容区）
     pub bg: egui::Color32,
+    /// 侧栏 / 标题栏底色
     pub bg_elev: egui::Color32,
+    /// 输入框、次级按钮底色
     pub bg_elev_2: egui::Color32,
+    /// 卡片 / 弹窗底色
     pub bg_panel: egui::Color32,
     pub border: egui::Color32,
     pub border_subtle: egui::Color32,
@@ -29,47 +29,50 @@ pub struct Tokens {
     pub yellow: egui::Color32,
     pub radius: f32,
     pub radius_ctrl: f32,
+    pub shadow: egui::Color32,
 }
 
-const DARK: Tokens = Tokens {
-    bg: egui::Color32::from_rgb(0x0b, 0x0e, 0x13),
-    bg_elev: egui::Color32::from_rgb(0x12, 0x16, 0x1c),
-    bg_elev_2: egui::Color32::from_rgb(0x1a, 0x1f, 0x26),
-    bg_panel: egui::Color32::from_rgb(0x0f, 0x13, 0x19),
-    border: egui::Color32::from_rgb(0x2a, 0x30, 0x38),
-    border_subtle: egui::Color32::from_rgb(0x1e, 0x24, 0x2b),
-    text: egui::Color32::from_rgb(0xe6, 0xed, 0xf3),
-    text_dim: egui::Color32::from_rgb(0x8b, 0x94, 0x9e),
-    accent: egui::Color32::from_rgb(0x2f, 0x81, 0xf7),
-    accent_hover: egui::Color32::from_rgb(0x4b, 0x93, 0xff),
-    accent_soft: egui::Color32::from_rgb(0x18, 0x20, 0x2d),
-    danger: egui::Color32::from_rgb(0xf8, 0x51, 0x49),
-    green: egui::Color32::from_rgb(0x3f, 0xb9, 0x50),
-    yellow: egui::Color32::from_rgb(0xd2, 0x99, 0x22),
-    radius: 10.0,
-    radius_ctrl: 8.0,
-};
-
-const LIGHT: Tokens = Tokens {
-    bg: egui::Color32::from_rgb(0xe9, 0xed, 0xf2),
-    bg_elev: egui::Color32::from_rgb(0xff, 0xff, 0xff),
-    bg_elev_2: egui::Color32::from_rgb(0xf2, 0xf5, 0xf8),
+/// macOS 浅色。
+const LIGHT_T: Tokens = Tokens {
+    bg: egui::Color32::from_rgb(0xec, 0xec, 0xee),
+    bg_elev: egui::Color32::from_rgb(0xf5, 0xf5, 0xf7),
+    bg_elev_2: egui::Color32::from_rgb(0xff, 0xff, 0xff),
     bg_panel: egui::Color32::from_rgb(0xff, 0xff, 0xff),
-    border: egui::Color32::from_rgb(0xd0, 0xd7, 0xde),
-    border_subtle: egui::Color32::from_rgb(0xe6, 0xea, 0xef),
-    text: egui::Color32::from_rgb(0x1f, 0x23, 0x28),
-    text_dim: egui::Color32::from_rgb(0x63, 0x6c, 0x76),
-    accent: egui::Color32::from_rgb(0x09, 0x69, 0xda),
-    accent_hover: egui::Color32::from_rgb(0x21, 0x8b, 0xff),
-    accent_soft: egui::Color32::from_rgb(0xdd, 0xe9, 0xf9),
-    danger: egui::Color32::from_rgb(0xcf, 0x22, 0x2e),
-    green: egui::Color32::from_rgb(0x1a, 0x7f, 0x37),
-    yellow: egui::Color32::from_rgb(0x9a, 0x67, 0x00),
-    radius: 10.0,
+    border: egui::Color32::from_rgb(0xd0, 0xd0, 0xd5),
+    border_subtle: egui::Color32::from_rgb(0xe5, 0xe5, 0xe9),
+    text: egui::Color32::from_rgb(0x1d, 0x1d, 0x1f),
+    text_dim: egui::Color32::from_rgb(0x6e, 0x6e, 0x73),
+    accent: egui::Color32::from_rgb(0x00, 0x7a, 0xff),
+    accent_hover: egui::Color32::from_rgb(0x33, 0x95, 0xff),
+    accent_soft: egui::Color32::from_rgb(0xe4, 0xf0, 0xff),
+    danger: egui::Color32::from_rgb(0xff, 0x3b, 0x30),
+    green: egui::Color32::from_rgb(0x34, 0xc7, 0x59),
+    yellow: egui::Color32::from_rgb(0xff, 0x9f, 0x0a),
+    radius: 12.0,
     radius_ctrl: 8.0,
+    shadow: egui::Color32::from_rgba_premultiplied(0, 0, 0, 26),
 };
 
-static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
+/// macOS 深色。
+const DARK_T: Tokens = Tokens {
+    bg: egui::Color32::from_rgb(0x1e, 0x1e, 0x20),
+    bg_elev: egui::Color32::from_rgb(0x26, 0x26, 0x28),
+    bg_elev_2: egui::Color32::from_rgb(0x2c, 0x2c, 0x2e),
+    bg_panel: egui::Color32::from_rgb(0x2c, 0x2c, 0x2e),
+    border: egui::Color32::from_rgb(0x3a, 0x3a, 0x3c),
+    border_subtle: egui::Color32::from_rgb(0x33, 0x33, 0x35),
+    text: egui::Color32::from_rgb(0xf5, 0xf5, 0xf7),
+    text_dim: egui::Color32::from_rgb(0x98, 0x98, 0x9d),
+    accent: egui::Color32::from_rgb(0x0a, 0x84, 0xff),
+    accent_hover: egui::Color32::from_rgb(0x40, 0x9c, 0xff),
+    accent_soft: egui::Color32::from_rgb(0x1b, 0x2c, 0x42),
+    danger: egui::Color32::from_rgb(0xff, 0x45, 0x3a),
+    green: egui::Color32::from_rgb(0x32, 0xd7, 0x4b),
+    yellow: egui::Color32::from_rgb(0xff, 0xd6, 0x0a),
+    radius: 12.0,
+    radius_ctrl: 8.0,
+    shadow: egui::Color32::from_rgba_premultiplied(0, 0, 0, 90),
+};
 
 /// 主题策略：跟随系统 / 固定深色 / 固定浅色。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -105,41 +108,21 @@ impl ThemeMode {
     }
 }
 
-/// 让实际样式与期望主题对齐（返回是否重新应用过样式）。
-///
-/// 默认跟随系统：eframe 会在系统主题变化时重置 visuals，这里检测到不一致就按
-/// 当前令牌重新应用；用户显式选深/浅色时同样以用户选择为准。
-pub fn ensure(ctx: &egui::Context, mode: ThemeMode) -> bool {
-    let visual_light = !ctx.style().visuals.dark_mode;
-    let want_light = match mode {
-        ThemeMode::System => visual_light,
-        ThemeMode::Dark => false,
-        ThemeMode::Light => true,
-    };
-    if want_light != is_light() || visual_light != is_light() {
-        set_light(want_light);
-        apply(ctx);
-        return true;
-    }
-    false
-}
+static LIGHT_MODE: AtomicBool = AtomicBool::new(false);
 
-/// 当前是否为浅色主题。
 pub fn is_light() -> bool {
     LIGHT_MODE.load(Ordering::Relaxed)
 }
 
-/// 设置主题（true = 浅色）。
 pub fn set_light(light: bool) {
     LIGHT_MODE.store(light, Ordering::Relaxed);
 }
 
-/// 当前生效的令牌。
 pub fn tokens() -> Tokens {
     if is_light() {
-        LIGHT
+        LIGHT_T
     } else {
-        DARK
+        DARK_T
     }
 }
 
@@ -191,8 +174,27 @@ pub fn radius() -> f32 {
 pub fn radius_ctrl() -> f32 {
     tokens().radius_ctrl
 }
+pub fn shadow() -> egui::Color32 {
+    tokens().shadow
+}
 
-/// 把令牌应用到 egui 全局样式。
+/// 跟随系统 / 按策略对齐样式；返回是否重新应用。
+pub fn ensure(ctx: &egui::Context, mode: ThemeMode) -> bool {
+    let visual_light = !ctx.style().visuals.dark_mode;
+    let want_light = match mode {
+        ThemeMode::System => visual_light,
+        ThemeMode::Dark => false,
+        ThemeMode::Light => true,
+    };
+    if want_light != is_light() || visual_light != is_light() {
+        set_light(want_light);
+        apply(ctx);
+        return true;
+    }
+    false
+}
+
+/// 把令牌应用到 egui 全局样式（macOS 观感）。
 pub fn apply(ctx: &egui::Context) {
     let t = tokens();
     let mut style = (*ctx.style()).clone();
@@ -203,33 +205,36 @@ pub fn apply(ctx: &egui::Context) {
     };
 
     let v = &mut style.visuals;
+    v.dark_mode = !is_light();
     v.panel_fill = t.bg;
-    v.window_fill = t.bg_elev;
+    v.window_fill = t.bg_panel;
     v.extreme_bg_color = t.bg_elev_2;
-    v.faint_bg_color = t.bg_elev_2;
+    v.faint_bg_color = t.bg_elev;
     v.override_text_color = Some(t.text);
-    v.window_stroke = egui::Stroke::new(1.0_f32, t.border);
+    v.window_stroke = egui::Stroke::new(1.0_f32, t.border_subtle);
     v.window_rounding = egui::Rounding::same(t.radius);
+    v.menu_rounding = egui::Rounding::same(10.0);
 
     v.widgets.noninteractive.bg_fill = t.bg_elev;
     v.widgets.noninteractive.weak_bg_fill = t.bg_elev;
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, t.border_subtle);
     v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
+    // macOS：控件默认是「白底 + 细边」，不是填充色块
     v.widgets.inactive.bg_fill = t.bg_elev_2;
     v.widgets.inactive.weak_bg_fill = t.bg_elev_2;
     v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, t.border);
     v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
-    v.widgets.hovered.bg_fill = t.bg_elev_2;
-    v.widgets.hovered.weak_bg_fill = t.bg_elev_2;
-    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, t.accent);
+    v.widgets.hovered.bg_fill = t.bg_elev;
+    v.widgets.hovered.weak_bg_fill = t.bg_elev;
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, t.border);
     v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
 
     v.widgets.active.bg_fill = t.accent;
     v.widgets.active.weak_bg_fill = t.accent;
     v.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, t.accent);
-    v.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, t.text);
+    v.widgets.active.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
 
     v.widgets.open.bg_fill = t.bg_elev_2;
     v.widgets.open.weak_bg_fill = t.bg_elev_2;
@@ -249,24 +254,26 @@ pub fn apply(ctx: &egui::Context) {
     v.selection.stroke = egui::Stroke::new(1.0_f32, t.accent);
     v.hyperlink_color = t.accent;
 
+    // macOS 排版：13px 正文、紧凑间距
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-    style.spacing.button_padding = egui::vec2(9.0, 4.0);
-    style.spacing.window_margin = egui::Margin::same(12.0);
+    style.spacing.button_padding = egui::vec2(10.0, 4.0);
+    style.spacing.window_margin = egui::Margin::same(14.0);
     style.spacing.menu_margin = egui::Margin::same(6.0);
     style.spacing.indent = 14.0;
+    style.spacing.interact_size.y = 26.0;
 
     style
         .text_styles
         .insert(egui::TextStyle::Body, egui::FontId::proportional(13.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Button, egui::FontId::proportional(12.5));
+        .insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Heading, egui::FontId::proportional(14.0));
+        .insert(egui::TextStyle::Heading, egui::FontId::proportional(15.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Small, egui::FontId::proportional(11.5));
+        .insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
     style
         .text_styles
         .insert(egui::TextStyle::Monospace, egui::FontId::monospace(12.5));
@@ -274,8 +281,10 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-/// 常用尺寸。
-pub const TOPBAR_H: f32 = 40.0;
-pub const TABBAR_H: f32 = 36.0;
+/// 常用尺寸（macOS 观感）。
+pub const CHROME_H: f32 = 38.0;
+pub const TABBAR_H: f32 = 34.0;
 pub const STATUSBAR_H: f32 = 26.0;
-pub const COMMAND_H: f32 = 38.0;
+pub const COMMAND_H: f32 = 36.0;
+/// 控件（输入框 / 按钮）标准高度。
+pub const CONTROL_H: f32 = 28.0;
