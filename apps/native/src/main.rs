@@ -448,7 +448,10 @@ struct App {
     password2: String,
     unlock_error: String,
 
-    active: Option<Term>,
+    /// 全部会话（多标签）。
+    terms: Vec<Term>,
+    /// 当前激活会话的 id（空串表示没有会话）。
+    active_id: String,
     terminal_focused: bool,
     font_size: f32,
 
@@ -476,6 +479,10 @@ struct App {
     settings_tab: SettingsTab,
     /// 保活间隔输入。
     keepalive_input: String,
+    /// 目录面板的新建目录输入（None = 未开启）。
+    new_dir_name: Option<String>,
+    /// 目录面板的上传本地路径输入（None = 未开启）。
+    upload_path: Option<String>,
     send: SendUi,
 }
 
@@ -526,7 +533,8 @@ impl App {
             password: String::new(),
             password2: String::new(),
             unlock_error: String::new(),
-            active: None,
+            terms: Vec::new(),
+            active_id: String::new(),
             terminal_focused: false,
             font_size,
             metrics: None,
@@ -551,6 +559,8 @@ impl App {
             theme_mode: theme::ThemeMode::from_str(&view.theme_mode),
             settings_tab: SettingsTab::Storage,
             keepalive_input: view.keepalive_interval.to_string(),
+            new_dir_name: None,
+            upload_path: None,
             send: SendUi::default(),
         };
         if !app.locked && !app.needs_setup {
@@ -560,6 +570,26 @@ impl App {
     }
 
     // --- 数据 ---------------------------------------------------------------
+
+    /// 当前激活会话。
+    fn active(&self) -> Option<&Term> {
+        self.terms.iter().find(|t| t.id == self.active_id)
+    }
+
+    /// 当前激活会话（可变）。
+    fn active_mut(&mut self) -> Option<&mut Term> {
+        let id = self.active_id.clone();
+        self.terms.iter_mut().find(|t| t.id == id)
+    }
+
+    /// 关闭指定会话并从列表移除。
+    fn close_term(&mut self, id: &str) {
+        self.manager.close(id);
+        self.terms.retain(|t| t.id != id);
+        if self.active_id == id {
+            self.active_id = self.terms.last().map(|t| t.id.clone()).unwrap_or_default();
+        }
+    }
 
     /// 切换主题策略并持久化（同时写 theme，保证 Web 端一致）。
     fn set_theme_mode(&mut self, ctx: &egui::Context, mode: theme::ThemeMode) {
@@ -682,9 +712,6 @@ impl App {
     // --- 会话 ---------------------------------------------------------------
 
     fn connect(&mut self, host: HostConfig, cols: u16, rows: u16) {
-        if let Some(old) = self.active.take() {
-            self.manager.close(&old.id);
-        }
         let name = if host.name.trim().is_empty() {
             format!("{}@{}", host.username, host.host)
         } else {
@@ -694,7 +721,8 @@ impl App {
         self.rt.spawn(task.run());
         let mut term = Term::new(info.id.clone(), name, cols, rows);
         term.status = info.status;
-        self.active = Some(term);
+        self.active_id = info.id.clone();
+        self.terms.push(term);
         self.terminal_focused = true;
         self.metrics = None;
         self.metrics_pending = false;
@@ -703,34 +731,29 @@ impl App {
     }
 
     fn disconnect(&mut self) {
-        let mut closed = None;
-        if let Some(term) = self.active.as_mut() {
+        if self.active_id.is_empty() {
+            return;
+        }
+        let id = self.active_id.clone();
+        if let Some(term) = self.terms.iter_mut().find(|t| t.id == id) {
             term.status = SessionStatus::Closed;
             term.message = "已断开".to_string();
-            closed = Some(term.id.clone());
         }
-        if let Some(id) = closed {
-            self.manager.close(&id);
-            self.metrics = None;
-            self.status_line = "已断开".to_string();
-        }
+        self.close_term(&id);
+        self.metrics = None;
+        self.status_line = "已断开".to_string();
     }
 
     fn pump_session_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
-            let Some(active_id) = self.active.as_ref().map(|t| t.id.clone()) else {
-                continue;
-            };
             match event {
                 SessionEvent::Data { id, data } => {
-                    if id == active_id {
-                        if let Some(term) = self.active.as_mut() {
-                            if let Some(rec) = term.recording.as_mut() {
-                                let t = rec.started.elapsed().as_secs_f64();
-                                rec.events.push((t, B64.encode(&data)));
-                            }
-                            term.parser.process(&data);
+                    if let Some(term) = self.terms.iter_mut().find(|t| t.id == id) {
+                        if let Some(rec) = term.recording.as_mut() {
+                            let t = rec.started.elapsed().as_secs_f64();
+                            rec.events.push((t, B64.encode(&data)));
                         }
+                        term.parser.process(&data);
                     }
                 }
                 SessionEvent::Status {
@@ -738,24 +761,26 @@ impl App {
                     status,
                     message,
                 } => {
-                    if id == active_id {
-                        if let Some(term) = self.active.as_mut() {
-                            term.status = status;
-                            term.message = message.clone();
-                        }
+                    let is_active = id == self.active_id;
+                    if let Some(term) = self.terms.iter_mut().find(|t| t.id == id) {
+                        term.status = status;
+                        term.message = message.clone();
+                    }
+                    if is_active {
                         self.status_line = message;
                     }
                 }
                 SessionEvent::Exit { id, code } => {
-                    if id == active_id {
-                        let text = match code {
-                            Some(c) => format!("会话已结束（退出码 {c}）"),
-                            None => "会话已结束".to_string(),
-                        };
-                        if let Some(term) = self.active.as_mut() {
-                            term.status = SessionStatus::Closed;
-                            term.message = text.clone();
-                        }
+                    let text = match code {
+                        Some(c) => format!("会话已结束（退出码 {c}）"),
+                        None => "会话已结束".to_string(),
+                    };
+                    let is_active = id == self.active_id;
+                    if let Some(term) = self.terms.iter_mut().find(|t| t.id == id) {
+                        term.status = SessionStatus::Closed;
+                        term.message = text.clone();
+                    }
+                    if is_active {
                         self.status_line = text;
                         self.metrics = None;
                     }
@@ -770,7 +795,7 @@ impl App {
             match msg {
                 Msg::Metrics(id, res) => {
                     self.metrics_pending = false;
-                    let same = self.active.as_ref().map(|t| t.id == id).unwrap_or(false);
+                    let same = self.active().map(|t| t.id == id).unwrap_or(false);
                     if same {
                         match res {
                             Ok(m) => self.metrics = Some(*m),
@@ -813,7 +838,7 @@ impl App {
 
     /// 连接状态下每 2 秒刷新一次系统信息。
     fn refresh_metrics_if_needed(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         if term.status != SessionStatus::Connected || self.metrics_pending {
@@ -832,7 +857,7 @@ impl App {
     // --- SFTP ---------------------------------------------------------------
 
     fn refresh_files(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         if term.status != SessionStatus::Connected {
@@ -873,7 +898,7 @@ impl App {
     }
 
     fn sftp_delete(&mut self, entry: FileEntry) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let id = term.id.clone();
@@ -886,9 +911,8 @@ impl App {
         });
     }
 
-    #[allow(dead_code)]
     fn sftp_mkdir(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let name = self.files.local_path.trim().to_string();
@@ -908,7 +932,7 @@ impl App {
     }
 
     fn sftp_download(&mut self, entry: FileEntry) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let target = self.files.local_path.trim().to_string();
@@ -928,9 +952,8 @@ impl App {
         });
     }
 
-    #[allow(dead_code)]
     fn sftp_upload(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let local = self.files.local_path.trim().to_string();
@@ -959,7 +982,7 @@ impl App {
     // --- 隧道 ---------------------------------------------------------------
 
     fn refresh_tunnels(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let id = term.id.clone();
@@ -972,7 +995,7 @@ impl App {
     }
 
     fn start_tunnel(&mut self) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             self.tunnels_ui.error = "请先连接一个会话".to_string();
             return;
         };
@@ -1083,7 +1106,7 @@ impl App {
     // --- 录屏 ---------------------------------------------------------------
 
     fn toggle_recording(&mut self) {
-        let Some(term) = self.active.as_mut() else {
+        let Some(term) = self.active_mut() else {
             return;
         };
         if term.recording.is_some() {
@@ -1109,7 +1132,7 @@ impl App {
         if bytes.is_empty() {
             return;
         }
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         if term.status != SessionStatus::Connected {
@@ -1467,17 +1490,13 @@ impl App {
         });
     }
 
+    /// 会话标签栏：多标签可切换 / 关闭，右侧工具条。
     fn tab_bar(&mut self, ui: &mut egui::Ui) {
         let connected = self
-            .active
-            .as_ref()
+            .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        let recording = self
-            .active
-            .as_ref()
-            .map(|t| t.recording.is_some())
-            .unwrap_or(false);
+        let recording = self.active().map(|t| t.recording.is_some()).unwrap_or(false);
 
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, theme::bg_elev());
@@ -1487,52 +1506,100 @@ impl App {
             egui::Stroke::new(1.0_f32, theme::border()),
         );
 
+        let mut switch_to: Option<String> = None;
+        let mut close_id: Option<String> = None;
+
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            match self.active.as_ref() {
-                Some(term) => {
-                    let name = term.name.clone();
-                    let dot = status_color(term.status);
-                    let tab = egui::Frame::none()
-                        .fill(theme::bg())
-                        .inner_margin(egui::Margin::symmetric(12.0, 8.0))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 7.0;
-                                ui.label(egui::RichText::new("●").size(8.0).color(dot));
-                                ui.label(egui::RichText::new(name).size(12.5).color(theme::text()));
-                            });
-                        });
-                    // 激活标签顶部 2px 主色条
-                    let tab_rect = tab.response.rect;
-                    ui.painter().hline(
-                        tab_rect.x_range(),
-                        tab_rect.top() + 1.0,
-                        egui::Stroke::new(2.0_f32, theme::accent()),
-                    );
-                    ui.painter().vline(
-                        tab_rect.right(),
-                        tab_rect.y_range(),
-                        egui::Stroke::new(1.0_f32, theme::border_subtle()),
-                    );
-                    if recording {
-                        ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new("● REC")
-                                .size(10.5)
-                                .color(theme::danger()),
-                        );
-                    }
-                }
-                None => {
-                    ui.add_space(12.0);
-                    ui.label(
-                        egui::RichText::new("未连接")
-                            .size(12.0)
-                            .color(theme::text_dim()),
-                    );
-                }
-            }
+            egui::ScrollArea::horizontal()
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        if self.terms.is_empty() {
+                            ui.add_space(12.0);
+                            ui.label(
+                                egui::RichText::new("未连接")
+                                    .size(12.0)
+                                    .color(theme::text_dim()),
+                            );
+                        }
+                        let active_id = self.active_id.clone();
+                        for term in &self.terms {
+                            let is_active = term.id == active_id;
+                            let name = term.name.clone();
+                            let id = term.id.clone();
+                            let dot = status_color(term.status);
+                            let tab = egui::Frame::none()
+                                .fill(if is_active {
+                                    theme::bg()
+                                } else {
+                                    egui::Color32::TRANSPARENT
+                                })
+                                .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 7.0;
+                                        ui.label(egui::RichText::new("●").size(8.0).color(dot));
+                                        ui.label(
+                                            egui::RichText::new(name)
+                                                .size(12.5)
+                                                .color(if is_active {
+                                                    theme::text()
+                                                } else {
+                                                    theme::text_dim()
+                                                }),
+                                        );
+                                    });
+                                });
+                            let tab_rect = tab.response.rect;
+                            let resp = ui.interact(
+                                tab_rect,
+                                egui::Id::new(("tab", id.clone())),
+                                egui::Sense::click(),
+                            );
+                            if resp.clicked() {
+                                switch_to = Some(id.clone());
+                            }
+                            if is_active {
+                                ui.painter().hline(
+                                    tab_rect.x_range(),
+                                    tab_rect.top() + 1.0,
+                                    egui::Stroke::new(2.0_f32, theme::accent()),
+                                );
+                            }
+                            ui.painter().vline(
+                                tab_rect.right(),
+                                tab_rect.y_range(),
+                                egui::Stroke::new(1.0_f32, theme::border_subtle()),
+                            );
+                            // 关闭按钮
+                            let close_rect = egui::Rect::from_center_size(
+                                egui::pos2(tab_rect.right() - 12.0, tab_rect.center().y),
+                                egui::vec2(14.0, 14.0),
+                            );
+                            let close_resp = ui.interact(
+                                close_rect,
+                                egui::Id::new(("tab-close", id.clone())),
+                                egui::Sense::click(),
+                            );
+                            ui.painter().text(
+                                close_rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                "×",
+                                egui::FontId::proportional(12.0),
+                                if close_resp.hovered() {
+                                    theme::danger()
+                                } else {
+                                    theme::text_dim()
+                                },
+                            );
+                            if close_resp.clicked() {
+                                close_id = Some(id.clone());
+                            }
+                        }
+                    });
+                });
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -1540,8 +1607,7 @@ impl App {
                 if tool_button(ui, "断开", connected).clicked() {
                     self.disconnect();
                 }
-                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked()
-                {
+                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked() {
                     self.toggle_recording();
                 }
                 if tool_button(ui, "MCP", true).clicked() {
@@ -1561,10 +1627,19 @@ impl App {
                 }
             });
         });
+
+        if let Some(id) = switch_to {
+            self.active_id = id;
+            self.files = FilesUi::default();
+            self.metrics = None;
+            self.metrics_pending = false;
+            self.refresh_files();
+        }
+        if let Some(id) = close_id {
+            self.close_term(&id);
+        }
     }
 
-    /// 命令栏（.commandbar）：$ 提示符 + 输入 + 右侧工具。
-    /// 待发送的命令行（忽略空行）。
     fn send_commands(&self) -> Vec<String> {
         self.send
             .content
@@ -1893,7 +1968,7 @@ impl App {
         );
         ui.horizontal_centered(|ui| {
             ui.add_space(12.0);
-            let (dot, label) = match self.active.as_ref() {
+            let (dot, label) = match self.active() {
                 Some(term) => (status_color(term.status), status_text(term.status)),
                 None => (theme::text_dim(), "就绪"),
             };
@@ -2128,7 +2203,7 @@ impl App {
     }
 
     fn terminal_panel(&mut self, ui: &mut egui::Ui) {
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             // 空状态：居中闪电 + 品牌 + 提示（对齐 webview）
             let rect = ui.available_rect_before_wrap();
             ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -2165,7 +2240,7 @@ impl App {
         let rows = ((available.y / row_h).floor() as u16).max(5);
 
         let (term_id, need_resize) = {
-            let term = self.active.as_mut().expect("checked above");
+            let term = self.active_mut().expect("checked above");
             let need = term.grid != (cols, rows);
             if need {
                 term.grid = (cols, rows);
@@ -2184,7 +2259,7 @@ impl App {
             self.terminal_focused = true;
         }
 
-        let Some(term) = self.active.as_ref() else {
+        let Some(term) = self.active() else {
             return;
         };
         let fg = egui::Color32::from_rgb(230, 237, 243);
@@ -2367,12 +2442,23 @@ impl App {
             .unwrap_or(false);
         let mut do_parent = false;
         let mut do_refresh = false;
+        let mut do_mkdir = false;
+        let mut do_upload = false;
+        let mut mkdir_action: Option<String> = None;
+        let mut upload_action: Option<String> = None;
+        let mut cancel_inline = false;
         let mut open_dir: Option<String> = None;
         let mut delete_entry: Option<FileEntry> = None;
         let mut download_entry: Option<FileEntry> = None;
 
         panel_frame().show(ui, |ui| {
             panel_head(ui, self.files.path.as_str(), |ui| {
+                if head_icon(ui, "＋", "新建目录").clicked() {
+                    do_mkdir = true;
+                }
+                if head_icon(ui, "⤒", "上传到当前目录").clicked() {
+                    do_upload = true;
+                }
                 if head_icon(ui, "↑", "上级目录").clicked() {
                     do_parent = true;
                 }
@@ -2380,6 +2466,42 @@ impl App {
                     do_refresh = true;
                 }
             });
+
+            // 新建目录 / 上传 的内联输入行
+            if let Some(name) = self.new_dir_name.as_mut() {
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let w = (ui.available_width() - 108.0).max(90.0);
+                            text_field(ui, name, "新目录名", w, 24.0, false);
+                            ui.add_space(6.0);
+                            if secondary_button(ui, "创建", 50.0).clicked() {
+                                mkdir_action = Some(name.clone());
+                            }
+                            if secondary_button(ui, "取消", 50.0).clicked() {
+                                cancel_inline = true;
+                            }
+                        });
+                    });
+            }
+            if let Some(path) = self.upload_path.as_mut() {
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let w = (ui.available_width() - 108.0).max(90.0);
+                            text_field(ui, path, "本地上传路径", w, 24.0, false);
+                            ui.add_space(6.0);
+                            if secondary_button(ui, "上传", 50.0).clicked() {
+                                upload_action = Some(path.clone());
+                            }
+                            if secondary_button(ui, "取消", 50.0).clicked() {
+                                cancel_inline = true;
+                            }
+                        });
+                    });
+            }
 
             if !connected {
                 ui.add_space(16.0);
@@ -2503,6 +2625,26 @@ impl App {
             ui.add_space(2.0);
         });
 
+        if let Some(name) = mkdir_action {
+            self.files.local_path = name.clone();
+            self.sftp_mkdir();
+            self.new_dir_name = None;
+        }
+        if let Some(path) = upload_action {
+            self.files.local_path = path;
+            self.sftp_upload();
+            self.upload_path = None;
+        }
+        if cancel_inline {
+            self.new_dir_name = None;
+            self.upload_path = None;
+        }
+        if do_mkdir {
+            self.new_dir_name = Some(String::new());
+        }
+        if do_upload {
+            self.upload_path = Some(String::new());
+        }
         if do_parent {
             self.go_parent();
         }
