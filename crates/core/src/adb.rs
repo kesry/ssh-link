@@ -30,10 +30,87 @@ pub struct AdbDevice {
     pub model: String,
 }
 
+/// 缓存解析到的 adb 可执行文件路径。
+static ADB_BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// 依次尝试：PATH 中的 adb、ANDROID_HOME/ANDROID_SDK_ROOT、常见安装目录。
+fn resolve_adb() -> String {
+    ADB_BIN
+        .get_or_init(|| {
+            let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+
+            // 1) 直接可用（PATH 里有）
+            if Command::new("adb")
+                .arg("version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|st| st.success())
+                .unwrap_or(false)
+            {
+                return "adb".to_string();
+            }
+
+            // 2) 环境变量指向的 SDK
+            let mut roots: Vec<String> = Vec::new();
+            for key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
+                if let Ok(value) = std::env::var(key) {
+                    if !value.trim().is_empty() {
+                        roots.push(value);
+                    }
+                }
+            }
+            // 3) 常见安装位置
+            #[cfg(windows)]
+            {
+                if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                    roots.push(format!("{local}\\Android\\Sdk"));
+                }
+                if let Ok(home) = std::env::var("USERPROFILE") {
+                    roots.push(format!("{home}\\AppData\\Local\\Android\\Sdk"));
+                    roots.push(format!("{home}\\scoop\\apps\\adb\\current"));
+                    roots.push(home.clone());
+                }
+                roots.push("C:\\platform-tools".to_string());
+                roots.push("C:\\Android\\platform-tools".to_string());
+                roots.push("C:\\adb".to_string());
+            }
+            #[cfg(not(windows))]
+            {
+                if let Ok(home) = std::env::var("HOME") {
+                    roots.push(format!("{home}/Android/Sdk"));
+                    roots.push(format!("{home}/Library/Android/sdk"));
+                    roots.push(format!("{home}/.local/share/android-sdk"));
+                    roots.push(format!("{home}/.android-sdk"));
+                    roots.push(home.clone());
+                }
+                roots.push("/usr/lib/android-sdk".to_string());
+                roots.push("/opt/android-sdk".to_string());
+            }
+
+            for root in roots {
+                for candidate in [
+                    std::path::Path::new(&root).join("platform-tools").join(exe),
+                    std::path::Path::new(&root).join(exe),
+                    std::path::Path::new(&root).join("platform-tools").join("adb"),
+                ] {
+                    if candidate.is_file() {
+                        return candidate.to_string_lossy().to_string();
+                    }
+                }
+            }
+
+            // 4) 兜底：仍然用 "adb"，让调用方把 spawn 错误显示出来
+            "adb".to_string()
+        })
+        .clone()
+}
+
 /// Create an `adb` command whose console window never appears on Windows.
 fn adb_command() -> Command {
     #[allow(unused_mut)]
-    let mut cmd = Command::new("adb");
+    let mut cmd = Command::new(resolve_adb());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -224,33 +301,52 @@ fn serial_of(host: &HostConfig) -> String {
 }
 
 /// State of one device, read from the server socket.
-fn device_state(serial: &str) -> Option<String> {
-    if let Ok(text) = host_request("host:devices") {
-        if let Some(state) = parse_devices(&text)
-            .into_iter()
-            .find(|d| d.serial == serial)
-            .map(|d| d.state)
-        {
+/// 只走 adb host 协议（有 1.5s 读写超时，不会永久阻塞）。
+fn device_state_via_host(serial: &str) -> Option<String> {
+    let text = host_request("host:devices").ok()?;
+    parse_devices(&text)
+        .into_iter()
+        .find(|d| d.serial == serial)
+        .map(|d| d.state)
+}
+
+/// 设备状态查询：每一步都有硬超时，任何一个环节卡住都不会拖死会话。
+async fn device_state(serial: &str) -> Option<String> {
+    // 1) adb host 协议（阻塞套接字放到 blocking 线程，外层加超时）
+    let serial_a = serial.to_string();
+    if let Ok(join) = tokio::time::timeout(
+        Duration::from_millis(2000),
+        tokio::task::spawn_blocking(move || device_state_via_host(&serial_a)),
+    )
+    .await
+    {
+        if let Ok(Some(state)) = join {
             return Some(state);
         }
     }
 
-    // Fallback: ask adb directly (hidden console). `get-state` reports
-    // device / offline / unauthorized.
-    let mut cmd = adb_command();
-    cmd.args(["-s", serial, "get-state"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let out = cmd.output().ok()?;
-    let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if text.is_empty() {
-        text = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    }
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
+    // 2) 兜底 `adb -s <serial> get-state`，硬超时 3 秒（关键：绝不允许无限阻塞）
+    let serial_b = serial.to_string();
+    let run = tokio::task::spawn_blocking(move || {
+        let mut cmd = adb_command();
+        cmd.args(["-s", &serial_b, "get-state"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let out = cmd.output().ok()?;
+        let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if text.is_empty() {
+            text = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        }
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    });
+    match tokio::time::timeout(Duration::from_secs(3), run).await {
+        Ok(Ok(state)) => state,
+        _ => None,
     }
 }
 
@@ -286,7 +382,7 @@ async fn wait_authorized(
     let mut last_state = String::new();
 
     for attempt in 0..ATTEMPTS {
-        match device_state(serial) {
+        match device_state(serial).await {
             Some(state) if state == "device" => return Ok(()),
             Some(state) => {
                 last_state = state.clone();
@@ -344,14 +440,14 @@ pub async fn run_adb_session(
         message: format!("正在连接 ADB 设备 {serial}…"),
     });
 
-    // Trigger / wait for the on-device authorization prompt.
+    // 等待设备就绪/授权；失败也继续尝试直接开 shell（很多设备 get-state 异常
+    // 但 shell 是可用的），真正的失败由下面的早退检测兜底。
     if let Err(message) = wait_authorized(&serial, &session_id, &events).await {
         let _ = events.send(SessionEvent::Status {
             id: session_id.clone(),
-            status: SessionStatus::Error,
-            message,
+            status: SessionStatus::Connecting,
+            message: format!("{message}，仍尝试直接打开 shell…"),
         });
-        return;
     }
 
     let mut cmd = adb_command();
@@ -368,7 +464,10 @@ pub async fn run_adb_session(
             let _ = events.send(SessionEvent::Status {
                 id: session_id.clone(),
                 status: SessionStatus::Error,
-                message: format!("启动 adb shell 失败：{e}"),
+                message: format!(
+                    "启动 adb shell 失败（adb={}）：{e}。请确认已安装 Android platform-tools 且 adb 可用",
+                    resolve_adb()
+                ),
             });
             return;
         }
