@@ -1249,7 +1249,14 @@ impl App {
         let ctrl_c = ctx.input(|i| {
             i.modifiers.command
                 && i.events.iter().any(|e| {
-                    matches!(e, egui::Event::Key { key: egui::Key::C, pressed: true, .. })
+                    matches!(
+                        e,
+                        egui::Event::Key {
+                            key: egui::Key::C,
+                            pressed: true,
+                            ..
+                        }
+                    )
                 })
         });
         if ctrl_c && self.sel_start.is_some() {
@@ -2571,8 +2578,7 @@ impl App {
             self.manager.resize(&term_id, cols as u32, rows as u32);
         }
 
-        let (response, painter) =
-            ui.allocate_painter(available, egui::Sense::click_and_drag());
+        let (response, painter) = ui.allocate_painter(available, egui::Sense::click_and_drag());
         let origin = response.rect.min;
         painter.rect_filled(response.rect, 0.0, egui::Color32::from_rgb(13, 17, 23));
 
@@ -2648,45 +2654,46 @@ impl App {
             let (start, end) = if a <= b { (a, b) } else { (b, a) };
             for row in start.0..=end.0 {
                 let from = if row == start.0 { start.1 } else { 0 };
-                let to = if row == end.0 { end.1 } else { cols.saturating_sub(1) };
+                let to = if row == end.0 {
+                    end.1
+                } else {
+                    cols.saturating_sub(1)
+                };
                 let rect = egui::Rect::from_min_size(
-                    origin
-                        + egui::vec2(from as f32 * char_w, row as f32 * row_h),
+                    origin + egui::vec2(from as f32 * char_w, row as f32 * row_h),
                     egui::vec2((to + 1 - from) as f32 * char_w, row_h),
                 );
                 painter.rect_filled(rect, 0.0, theme::accent_soft());
             }
         }
 
-        // 右键菜单：复制 / 粘贴 / 清屏
+        // 右键菜单：只记录动作，稍后统一执行（避免与 term 的借用冲突）
+        let mut want_copy = false;
+        let mut want_paste = false;
+        let mut want_clear = false;
+        let mut want_all = false;
+        let sel_start = self.sel_start;
+        let sel_end = self.sel_end;
+        let term_id = self.active_id.clone();
         response.context_menu(|ui| {
             if ui.button("复制").clicked() {
-                if let Some(text) = selected_text(self.active(), self.sel_start, self.sel_end) {
-                    ui.ctx().output_mut(|o| o.copied_text = text);
-                }
+                want_copy = true;
                 ui.close_menu();
             }
             if ui.button("粘贴").clicked() {
-                if let Some(text) = ui.ctx().input(|i| {
-                    i.events.iter().find_map(|e| match e {
-                        egui::Event::Paste(t) => Some(t.clone()),
-                        _ => None,
-                    })
-                }) {
-                    self.send_bytes(text.into_bytes());
-                }
+                want_paste = true;
                 ui.close_menu();
             }
             if ui.button("清屏").clicked() {
-                self.send_bytes(b"clear\r".to_vec());
+                want_clear = true;
                 ui.close_menu();
             }
             if ui.button("全选").clicked() {
-                self.sel_start = Some((0, 0));
-                self.sel_end = Some((rows.saturating_sub(1), cols.saturating_sub(1)));
+                want_all = true;
                 ui.close_menu();
             }
         });
+        let _ = term_id;
 
         if status != SessionStatus::Connected {
             let text = if hint.is_empty() {
@@ -2701,6 +2708,33 @@ impl App {
                 egui::FontId::proportional(13.0),
                 theme::text_dim(),
             );
+        }
+
+        if want_copy {
+            if let Some(text) = selected_text(
+                self.terms.iter().find(|t| t.id == self.active_id),
+                sel_start,
+                sel_end,
+            ) {
+                ui.ctx().output_mut(|o| o.copied_text = text);
+            }
+        }
+        if want_paste {
+            if let Some(text) = ui.ctx().input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Paste(t) => Some(t.clone()),
+                    _ => None,
+                })
+            }) {
+                self.send_bytes(text.into_bytes());
+            }
+        }
+        if want_clear {
+            self.send_bytes(b"clear\r".to_vec());
+        }
+        if want_all {
+            self.sel_start = Some((0, 0));
+            self.sel_end = Some((rows.saturating_sub(1), cols.saturating_sub(1)));
         }
 
         if self.terminal_focused {
