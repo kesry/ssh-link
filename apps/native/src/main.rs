@@ -1210,8 +1210,7 @@ impl App {
                         [input_w, theme::CONTROL_H],
                         egui::TextEdit::singleline(&mut self.data_dir_new),
                     );
-                    if secondary_button(ui, "浏览…", 62.0).clicked()
-                    {
+                    if secondary_button(ui, "浏览…", 62.0).clicked() {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
                     }
@@ -1352,7 +1351,8 @@ impl App {
                         self.show_settings = !self.show_settings;
                     }
                     let light = theme::is_light();
-                    if icon_action(ui, if light { "☀" } else { "☾" }, "切换主题").clicked() {
+                    if icon_action(ui, if light { "☀" } else { "☾" }, "切换主题").clicked()
+                    {
                         let next = if light {
                             theme::ThemeMode::Dark
                         } else {
@@ -1411,11 +1411,7 @@ impl App {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new("●").size(8.0).color(dot));
-                                ui.label(
-                                    egui::RichText::new(name)
-                                        .size(12.5)
-                                        .color(theme::text()),
-                                );
+                                ui.label(egui::RichText::new(name).size(12.5).color(theme::text()));
                             });
                         });
                     if recording {
@@ -1878,16 +1874,13 @@ impl App {
                                         .color(status_color(SessionStatus::Closed)),
                                 );
                                 ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(title)
-                                            .size(12.5)
-                                            .strong()
-                                            .color(if is_sel {
-                                                theme::accent()
-                                            } else {
-                                                theme::text()
-                                            }),
-                                    );
+                                    ui.label(egui::RichText::new(title).size(12.5).strong().color(
+                                        if is_sel {
+                                            theme::accent()
+                                        } else {
+                                            theme::text()
+                                        },
+                                    ));
                                     ui.label(
                                         egui::RichText::new(sub)
                                             .size(10.5)
