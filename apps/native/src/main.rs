@@ -384,20 +384,13 @@ fn drive_roots() -> Vec<PathBuf> {
 
 /// 底部批量发送面板。
 /// 发送面板的一页。
+#[derive(Default)]
 struct SendPage {
     content: String,
     /// 每条命令的进度：0 未发送 / 1 发送中 / 2 已完成。
     dots: Vec<u8>,
 }
 
-impl Default for SendPage {
-    fn default() -> Self {
-        Self {
-            content: String::new(),
-            dots: Vec::new(),
-        }
-    }
-}
 
 struct SendUi {
     pages: Vec<SendPage>,
