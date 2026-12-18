@@ -2056,40 +2056,42 @@ impl App {
                     .collect()
                 };
 
-                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                    if items.is_empty() {
-                        ui.add_space(10.0);
-                        ui.vertical_centered(|ui| {
-                            ui.label(
-                                egui::RichText::new("暂无记录")
-                                    .size(12.0)
-                                    .color(theme::text_dim()),
-                            );
-                        });
-                        ui.add_space(10.0);
-                    }
-                    for item in &items {
-                        let row = egui::Frame::none()
-                            .rounding(egui::Rounding::same(5.0))
-                            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-                            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        if items.is_empty() {
+                            ui.add_space(10.0);
+                            ui.vertical_centered(|ui| {
                                 ui.label(
-                                    egui::RichText::new(item.as_str())
-                                        .monospace()
+                                    egui::RichText::new("暂无记录")
                                         .size(12.0)
-                                        .color(theme::text()),
+                                        .color(theme::text_dim()),
                                 );
-                            })
-                            .response
-                            .interact(egui::Sense::click());
-                        if row.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            });
+                            ui.add_space(10.0);
                         }
-                        if row.clicked() {
-                            picked = Some(item.clone());
+                        for item in &items {
+                            let row = egui::Frame::none()
+                                .rounding(egui::Rounding::same(5.0))
+                                .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(item.as_str())
+                                            .monospace()
+                                            .size(12.0)
+                                            .color(theme::text()),
+                                    );
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if row.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if row.clicked() {
+                                picked = Some(item.clone());
+                            }
                         }
-                    }
-                });
+                    });
             });
 
         if let Some(cmd) = picked {
