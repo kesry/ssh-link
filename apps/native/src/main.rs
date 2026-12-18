@@ -5149,7 +5149,7 @@ fn modal_header(ui: &mut egui::Ui, title: &str) -> bool {
 
 /// 模态卡片容器：无系统标题栏 + 卡片外观 + 居中。
 fn modal_window<'a>(
-    ctx: &egui::Context,
+    _ctx: &egui::Context,
     id: &str,
     width: f32,
     height: Option<f32>,
