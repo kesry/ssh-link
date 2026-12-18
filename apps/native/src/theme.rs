@@ -3,6 +3,9 @@
 //! 深/浅两套配色对齐 macOS（系统蓝 #007AFF / #0A84FF、窗口灰、卡片白、
 //! 圆角 10–12、控件圆角 8），并提供跟随系统 / 固定深色 / 固定浅色三种策略。
 
+// 令牌访问器按需使用，未引用的暂时允许存在。
+#![allow(dead_code)]
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
