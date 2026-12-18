@@ -520,6 +520,8 @@ struct App {
     accent_hex: String,
     /// 导入主机时的文件路径。
     import_path: String,
+    /// 正在拖拽的主机 id（用于拖到分组）。
+    drag_host: Option<String>,
     /// 终端选区起点（行, 列）。
     sel_start: Option<(u16, u16)>,
     /// 终端选区终点。
@@ -614,6 +616,7 @@ impl App {
             cmd_popup: CmdPopup::None,
             accent_hex: view.accent.clone(),
             import_path: String::new(),
+            drag_host: None,
             sel_start: None,
             sel_end: None,
             new_dir_name: None,
@@ -2401,31 +2404,50 @@ impl App {
 
             let hosts = &self.hosts;
             let selected = self.selected_host;
+            let drag_host_active = self.drag_host.is_some();
             let mut select_index: Option<usize> = None;
             let mut connect_index: Option<usize> = None;
             let mut edit_index: Option<usize> = None;
             let mut delete_index: Option<usize> = None;
+            let mut drag_started: Option<String> = None;
+            let mut drop_group: Option<String> = None;
+            let mut moved = false;
 
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for (name, list) in &groups {
-                    ui.horizontal(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(egui::RichText::new("▾").size(10.0).color(theme::text_dim()));
-                        ui.label(
-                            egui::RichText::new(name.as_str())
-                                .size(12.0)
-                                .strong()
-                                .color(theme::text_dim()),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(10.0);
+                    let header = ui
+                        .horizontal(|ui| {
+                            ui.add_space(8.0);
                             ui.label(
-                                egui::RichText::new(list.len().to_string())
-                                    .size(11.0)
+                                egui::RichText::new("▾").size(10.0).color(theme::text_dim()),
+                            );
+                            ui.label(
+                                egui::RichText::new(name.as_str())
+                                    .size(12.0)
+                                    .strong()
                                     .color(theme::text_dim()),
                             );
-                        });
-                    });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.add_space(10.0);
+                                ui.label(
+                                    egui::RichText::new(list.len().to_string())
+                                        .size(11.0)
+                                        .color(theme::text_dim()),
+                                );
+                            });
+                        })
+                        .response
+                        .interact(egui::Sense::click());
+                    if drag_host_active && header.hovered() {
+                        ui.painter().rect_stroke(
+                            header.rect,
+                            egui::Rounding::same(6.0),
+                            egui::Stroke::new(1.0_f32, theme::accent()),
+                        );
+                        if ui.ctx().input(|i| i.pointer.any_released()) {
+                            drop_group = Some(name.clone());
+                        }
+                    }
 
                     for idx in list {
                         let host = &hosts[*idx];
@@ -2466,9 +2488,15 @@ impl App {
                                 });
                             })
                             .response
-                            .interact(egui::Sense::click());
+                            .interact(egui::Sense::click_and_drag());
                         if row.hovered() {
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if row.drag_started() {
+                            drag_started = Some(host.id.clone());
+                        }
+                        if row.dragged() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                         }
                         if row.clicked() {
                             select_index = Some(*idx);
@@ -2494,6 +2522,27 @@ impl App {
                 }
             });
 
+            if let Some(id) = drag_started {
+                self.drag_host = Some(id);
+            }
+            if let Some(group) = drop_group {
+                if let Some(id) = self.drag_host.clone() {
+                    if let Some(host) = self.hosts.iter_mut().find(|h| h.id == id) {
+                        host.group = if group == "未分组" {
+                            String::new()
+                        } else {
+                            group
+                        };
+                        let updated = host.clone();
+                        let _ = self.store.upsert(updated);
+                        self.drag_host = None;
+                        moved = true;
+                    }
+                }
+            }
+            if moved {
+                self.reload_hosts();
+            }
             if let Some(idx) = select_index {
                 self.selected_host = Some(idx);
             }
@@ -3106,7 +3155,15 @@ impl App {
         })
         .open(&mut open)
         .resizable(false)
-        .default_width(420.0)
+        .default_width(440.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+
         .show(ctx, |ui| {
             ui.label("名称");
             ui.text_edit_singleline(&mut editor.name);
@@ -3211,7 +3268,15 @@ impl App {
             egui::Window::new("SSH 隧道")
                 .open(&mut open)
                 .resizable(false)
-                .default_width(480.0)
+                .default_width(500.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+
                 .show(ctx, |ui| {
                     ui.label("转发类型");
                     ui.horizontal(|ui| {
@@ -3289,7 +3354,15 @@ impl App {
             egui::Window::new("ADB 设备")
                 .open(&mut open)
                 .resizable(false)
-                .default_width(420.0)
+                .default_width(440.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+
                 .show(ctx, |ui| {
                     if ui.button("重新扫描").clicked() {
                         refresh = true;
@@ -3345,7 +3418,15 @@ impl App {
             egui::Window::new("MCP 服务")
                 .open(&mut open)
                 .resizable(false)
-                .default_width(460.0)
+                .default_width(480.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+
                 .show(ctx, |ui| {
                     ui.label("供本机 AI 客户端调用，授权有有效期。");
                     ui.horizontal(|ui| {
@@ -3589,6 +3670,7 @@ impl App {
         let mut accent_pick: Option<Option<egui::Color32>> = None;
         let mut do_export = false;
         let mut do_import = false;
+        let mut check_update = false;
 
         egui::Window::new("设置")
             .open(&mut open)
@@ -3940,6 +4022,17 @@ impl App {
                                             .size(12.0)
                                             .color(theme::text_dim()),
                                     );
+                                    ui.add_space(14.0);
+                                    ui.horizontal(|ui| {
+                                        if secondary_button(ui, "检查更新", 92.0).clicked() {
+                                            check_update = true;
+                                        }
+                                        if secondary_button(ui, "下载页面", 92.0).clicked() {
+                                            open_url(
+                                                "https://github.com/kesry/ssh-link/releases/latest",
+                                            );
+                                        }
+                                    });
                                 }
                             });
                         });
@@ -3963,6 +4056,13 @@ impl App {
                 ui.add_space(8.0);
             });
 
+        if check_update {
+            self.status_line = format!(
+                "当前 v{}，最新版本请见 GitHub Releases",
+                env!("CARGO_PKG_VERSION")
+            );
+            open_url("https://github.com/kesry/ssh-link/releases/latest");
+        }
         if do_export {
             match self.export_hosts() {
                 Ok(path) => self.status_line = format!("已导出：{path}"),
@@ -4487,6 +4587,28 @@ fn sheet_header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
                 .color(theme::text_dim()),
         );
     });
+}
+
+/// 用系统默认程序打开链接（不引入额外依赖）。
+fn open_url(url: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("rundll32")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(url)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
 }
 
 /// 取出终端选区文本（按行拼接，行尾去空格）。
