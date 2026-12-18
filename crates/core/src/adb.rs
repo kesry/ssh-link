@@ -295,11 +295,7 @@ async fn wait_authorized(
                     let _ = events.send(SessionEvent::Status {
                         id: session_id.to_string(),
                         status: SessionStatus::Connecting,
-                        message: format!(
-                            "{}（已等待 {}s）",
-                            state_hint(&state),
-                            attempt / 2
-                        ),
+                        message: format!("{}（已等待 {}s）", state_hint(&state), attempt / 2),
                     });
                 }
             }
@@ -389,9 +385,7 @@ pub async fn run_adb_session(
             detail = buf.trim().to_string();
         }
         let message = if detail.is_empty() {
-            format!(
-                "adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试"
-            )
+            format!("adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试")
         } else {
             format!("adb shell 启动失败：{detail}")
         };
