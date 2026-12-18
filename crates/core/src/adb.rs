@@ -33,26 +33,42 @@ pub struct AdbDevice {
 /// 缓存解析到的 adb 可执行文件路径。
 static ADB_BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// 依次尝试：PATH 中的 adb、ANDROID_HOME/ANDROID_SDK_ROOT、常见安装目录。
+/// 在 PATH 目录里找可执行文件（纯文件系统查找，不启动任何进程）。
+fn path_lookup(exe: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(exe);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+/// 解析 adb 可执行文件。
+///
+/// 注意：这里**绝不启动 adb 进程**。早先用 `adb version` 探测会在 GUI 里闪出
+/// 控制台黑框，而且一旦该进程卡住，OnceLock 的初始化会永久阻塞后续所有调用
+/// （表现为「双击 ADB 设备后 shell 永远不出来」）。现在只做文件查找。
 fn resolve_adb() -> String {
     ADB_BIN
         .get_or_init(|| {
-            let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
-
-            // 1) 直接可用（PATH 里有）
-            if Command::new("adb")
-                .arg("version")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|st| st.success())
-                .unwrap_or(false)
-            {
-                return "adb".to_string();
+            // 0) 显式指定优先
+            if let Ok(custom) = std::env::var("SSH_LINK_ADB") {
+                let custom = custom.trim().to_string();
+                if !custom.is_empty() && std::path::Path::new(&custom).is_file() {
+                    return custom;
+                }
             }
 
-            // 2) 环境变量指向的 SDK
+            let exe = if cfg!(windows) { "adb.exe" } else { "adb" };
+
+            // 1) PATH
+            if let Some(found) = path_lookup(exe) {
+                return found;
+            }
+
+            // 2) ANDROID_HOME / ANDROID_SDK_ROOT + 常见安装目录
             let mut roots: Vec<String> = Vec::new();
             for key in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
                 if let Ok(value) = std::env::var(key) {
@@ -61,7 +77,6 @@ fn resolve_adb() -> String {
                     }
                 }
             }
-            // 3) 常见安装位置
             #[cfg(windows)]
             {
                 if let Ok(local) = std::env::var("LOCALAPPDATA") {
@@ -82,7 +97,6 @@ fn resolve_adb() -> String {
                     roots.push(format!("{home}/Android/Sdk"));
                     roots.push(format!("{home}/Library/Android/sdk"));
                     roots.push(format!("{home}/.local/share/android-sdk"));
-                    roots.push(format!("{home}/.android-sdk"));
                     roots.push(home.clone());
                 }
                 roots.push("/usr/lib/android-sdk".to_string());
@@ -103,20 +117,19 @@ fn resolve_adb() -> String {
                 }
             }
 
-            // 4) 兜底：仍然用 "adb"，让调用方把 spawn 错误显示出来
-            "adb".to_string()
+            // 3) 兜底：仍然用 exe 名，让调用方把 spawn 错误显示出来
+            exe.to_string()
         })
         .clone()
 }
 
-/// Create an `adb` command whose console window never appears on Windows.
+/// 创建一个 adb 命令，且在 Windows 上永不显示控制台窗口。
 fn adb_command() -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(resolve_adb());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW: keep the GUI app from flashing a console window.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
@@ -416,6 +429,32 @@ async fn wait_authorized(
     })
 }
 
+/// 探测设备上的 `adb shell` 是否支持 `-t`（分配 PTY）。
+///
+/// 部分设备/旧版 adb 在管道 stdin/stdout 下用 `-t` 会直接没有输出，
+/// 表现出来就是「连上了但终端一片空白」。这里用一次带超时的探测来决定参数。
+async fn shell_supports_tty(serial: &str) -> bool {
+    let mut cmd = tokio::process::Command::new(resolve_adb());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.as_std_mut().creation_flags(0x0800_0000);
+    }
+    cmd.args(["-s", serial, "shell", "-t", "echo __ssh_link_ok__"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    match tokio::time::timeout(Duration::from_secs(3), cmd.output()).await {
+        Ok(Ok(out)) => {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let err = String::from_utf8_lossy(&out.stderr);
+            text.contains("__ssh_link_ok__") || !err.trim().is_empty()
+        }
+        _ => false,
+    }
+}
+
 /// Drive an `adb shell` session until the shell exits.
 pub async fn run_adb_session(
     host: HostConfig,
@@ -450,10 +489,25 @@ pub async fn run_adb_session(
         });
     }
 
+    // 先探测是否需要 -t：支持就分配 PTY（有回显、有提示符），
+    // 不支持则退回普通管道模式，避免「连上但终端空白」。
+    let use_tty = shell_supports_tty(&serial).await;
+    let _ = events.send(SessionEvent::Status {
+        id: session_id.clone(),
+        status: SessionStatus::Connecting,
+        message: if use_tty {
+            "正在打开 shell（PTY 模式）…".to_string()
+        } else {
+            "正在打开 shell（兼容模式）…".to_string()
+        },
+    });
+
     let mut cmd = adb_command();
-    // `-t` forces a PTY on the device: without it the remote shell is
-    // non-interactive, so keystrokes are not echoed and prompts never appear.
-    cmd.args(["-s", &serial, "shell", "-t"])
+    let mut args: Vec<String> = vec!["-s".to_string(), serial.clone(), "shell".to_string()];
+    if use_tty {
+        args.push("-t".to_string());
+    }
+    cmd.args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
