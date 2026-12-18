@@ -383,10 +383,26 @@ fn drive_roots() -> Vec<PathBuf> {
 }
 
 /// 底部批量发送面板。
-struct SendUi {
+/// 发送面板的一页。
+struct SendPage {
     content: String,
     /// 每条命令的进度：0 未发送 / 1 发送中 / 2 已完成。
     dots: Vec<u8>,
+}
+
+impl Default for SendPage {
+    fn default() -> Self {
+        Self {
+            content: String::new(),
+            dots: Vec::new(),
+        }
+    }
+}
+
+struct SendUi {
+    pages: Vec<SendPage>,
+    /// 当前页序号。
+    active: usize,
     auto: bool,
     interval: String,
     hex: bool,
@@ -396,11 +412,24 @@ struct SendUi {
     error: String,
 }
 
+impl SendUi {
+    /// 当前页。
+    fn page(&self) -> &SendPage {
+        &self.pages[self.active.min(self.pages.len().saturating_sub(1))]
+    }
+
+    /// 当前页（可变）。
+    fn page_mut(&mut self) -> &mut SendPage {
+        let idx = self.active.min(self.pages.len().saturating_sub(1));
+        &mut self.pages[idx]
+    }
+}
+
 impl Default for SendUi {
     fn default() -> Self {
         Self {
-            content: String::new(),
-            dots: Vec::new(),
+            pages: vec![SendPage::default()],
+            active: 0,
             auto: false,
             interval: "1".to_string(),
             hex: false,
@@ -1657,8 +1686,10 @@ impl App {
         }
     }
 
+    /// 当前页的待发送命令（忽略空行）。
     fn send_commands(&self) -> Vec<String> {
         self.send
+            .page()
             .content
             .split('\n')
             .map(|l| l.replace('\r', ""))
@@ -1666,7 +1697,7 @@ impl App {
             .collect()
     }
 
-    /// 点击「发送」：把未发送的命令排进队列。
+    /// 点击「发送」：把当前页未发送的命令排进队列。
     fn start_send(&mut self) {
         let connected = self
             .active()
@@ -1679,16 +1710,13 @@ impl App {
         self.send.error.clear();
 
         if self.send.hex {
-            let cleaned: String = self
-                .send
-                .content
-                .chars()
-                .filter(|c| c.is_ascii_hexdigit())
-                .collect();
+            let raw = self.send.page().content.clone();
+            let cleaned: String = raw.chars().filter(|c| c.is_ascii_hexdigit()).collect();
             match hex_to_bytes(&cleaned) {
                 Ok(bytes) => {
                     self.send_bytes(bytes);
-                    self.send.dots = vec![2; self.send_commands().len().max(1)];
+                    let n = self.send_commands().len().max(1);
+                    self.send.page_mut().dots = vec![2; n];
                 }
                 Err(e) => self.send.error = e,
             }
@@ -1700,18 +1728,18 @@ impl App {
             self.send.error = "没有可发送的命令".to_string();
             return;
         }
-        if self.send.dots.len() != commands.len() {
-            self.send.dots = vec![0; commands.len()];
+        if self.send.page().dots.len() != commands.len() {
+            self.send.page_mut().dots = vec![0; commands.len()];
         }
         let mut queue = Vec::new();
         for (i, _) in commands.iter().enumerate() {
-            if self.send.dots.get(i).copied().unwrap_or(0) != 2 {
+            if self.send.page().dots.get(i).copied().unwrap_or(0) != 2 {
                 queue.push(i);
             }
         }
         if queue.is_empty() {
             // 全部发过一轮：重置后重发
-            self.send.dots = vec![0; commands.len()];
+            self.send.page_mut().dots = vec![0; commands.len()];
             queue = (0..commands.len()).collect();
         }
         self.send.queue = queue;
@@ -1737,7 +1765,7 @@ impl App {
             return;
         };
         self.send.queue.remove(0);
-        if let Some(slot) = self.send.dots.get_mut(index) {
+        if let Some(slot) = self.send.page_mut().dots.get_mut(index) {
             *slot = 2;
         }
         self.send_bytes(format!("{cmd}\r").into_bytes());
@@ -1755,15 +1783,13 @@ impl App {
         }
     }
 
-    /// 底部批量发送面板（对齐 Web 版 SendPanel）。
     /// 发送面板（.send-panel）：控制行 + 页签 + 编辑区。
     fn send_panel(&mut self, ui: &mut egui::Ui) {
         let connected = self
             .active()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
@@ -1771,11 +1797,15 @@ impl App {
         );
 
         // ---- 控制行 ----
+        let mut add_page = false;
+        let mut clear_page = false;
+        let mut switch_page: Option<usize> = None;
+        let mut close_page: Option<usize> = None;
+
         egui::Frame::none()
             .inner_margin(egui::Margin::symmetric(10.0, 6.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    // 手动 / 自动
                     if segment(ui, !self.send.auto, "手动").clicked() {
                         self.send.auto = false;
                     }
@@ -1783,7 +1813,6 @@ impl App {
                         self.send.auto = true;
                     }
                     ui.add_space(10.0);
-                    // 文本 / Hex
                     if segment(ui, !self.send.hex, "文本").clicked() {
                         self.send.hex = false;
                     }
@@ -1797,7 +1826,11 @@ impl App {
                             .color(theme::text_dim()),
                     );
                     text_field(ui, &mut self.send.interval, "1", 46.0, 24.0, false);
-                    ui.label(egui::RichText::new("s").size(11.5).color(theme::text_dim()));
+                    ui.label(
+                        egui::RichText::new("s")
+                            .size(11.5)
+                            .color(theme::text_dim()),
+                    );
                     ui.add_space(8.0);
                     let send = egui::Button::new(
                         egui::RichText::new("发送")
@@ -1811,14 +1844,20 @@ impl App {
                     }
                     ui.add_space(10.0);
                     ui.label(
-                        egui::RichText::new("目标: 当前会话")
+                        egui::RichText::new(format!("目标: 第{}页", self.send.active + 1))
                             .size(11.5)
                             .color(theme::text_dim()),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(4.0);
                         let commands = self.send_commands().len();
-                        let done = self.send.dots.iter().filter(|d| **d == 2).count();
+                        let done = self
+                            .send
+                            .page()
+                            .dots
+                            .iter()
+                            .filter(|d| **d == 2)
+                            .count();
                         ui.label(
                             egui::RichText::new(format!("{done}/{commands} 行"))
                                 .size(11.0)
@@ -1834,47 +1873,103 @@ impl App {
         // ---- 页签行 ----
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            // 当前页
-            egui::Frame::none()
-                .fill(theme::bg())
-                .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
-                .rounding(egui::Rounding {
-                    nw: 7.0,
-                    ne: 7.0,
-                    sw: 0.0,
-                    se: 0.0,
-                })
-                .inner_margin(egui::Margin::symmetric(10.0, 4.0))
-                .show(ui, |ui| {
-                    ui.label(egui::RichText::new("第1页").size(12.0).color(theme::text()));
-                });
+            for i in 0..self.send.pages.len() {
+                let is_active = i == self.send.active;
+                let tab = egui::Frame::none()
+                    .fill(if is_active {
+                        theme::bg()
+                    } else {
+                        theme::bg_elev_2()
+                    })
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
+                    .rounding(egui::Rounding {
+                        nw: 7.0,
+                        ne: 7.0,
+                        sw: 0.0,
+                        se: 0.0,
+                    })
+                    .inner_margin(egui::Margin::symmetric(10.0, 4.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            ui.label(
+                                egui::RichText::new(format!("第{}页", i + 1))
+                                    .size(12.0)
+                                    .color(if is_active {
+                                        theme::text()
+                                    } else {
+                                        theme::text_dim()
+                                    }),
+                            );
+                            if self.send.pages.len() > 1 {
+                                ui.label(
+                                    egui::RichText::new("×")
+                                        .size(11.0)
+                                        .color(theme::text_dim()),
+                                );
+                            }
+                        });
+                    })
+                    .response
+                    .interact(egui::Sense::click());
+                if tab.clicked() {
+                    switch_page = Some(i);
+                }
+                if tab.secondary_clicked() && self.send.pages.len() > 1 {
+                    close_page = Some(i);
+                }
+            }
             if ui
                 .add(egui::Button::new(egui::RichText::new("+").size(12.0)).frame(false))
                 .on_hover_text("新建页")
                 .clicked()
             {
-                self.status_line = "当前仅支持单页发送".to_string();
+                add_page = true;
             }
             if ui
                 .add(egui::Button::new(egui::RichText::new("清空").size(11.5)).frame(false))
                 .clicked()
             {
-                self.send.content.clear();
-                self.send.dots.clear();
-                self.send.queue.clear();
-                self.send.next_at = None;
+                clear_page = true;
             }
         });
 
+        if add_page {
+            self.send.pages.push(SendPage::default());
+            self.send.active = self.send.pages.len() - 1;
+            self.send.queue.clear();
+            self.send.next_at = None;
+        }
+        if clear_page {
+            self.send.page_mut().content.clear();
+            self.send.page_mut().dots.clear();
+            self.send.queue.clear();
+            self.send.next_at = None;
+        }
+        if let Some(i) = switch_page {
+            self.send.active = i;
+            self.send.queue.clear();
+            self.send.next_at = None;
+        }
+        if let Some(i) = close_page {
+            self.send.pages.remove(i);
+            if self.send.active >= self.send.pages.len() {
+                self.send.active = self.send.pages.len().saturating_sub(1);
+            }
+            self.send.queue.clear();
+            self.send.next_at = None;
+        }
+
         // ---- 编辑区（行首进度点） ----
         let commands_len = self.send_commands().len();
-        if self.send.dots.len() != commands_len {
-            self.send.dots = vec![0; commands_len];
+        if self.send.page().dots.len() != commands_len {
+            self.send.page_mut().dots = vec![0; commands_len];
         }
+        let content_snapshot = self.send.page().content.clone();
         let rows: Vec<Option<usize>> = {
             let mut out = Vec::new();
             let mut command = 0usize;
-            for raw in self.send.content.split('\n') {
+            for raw in content_snapshot.split('\n') {
                 if raw.replace('\r', "").trim().is_empty() {
                     out.push(None);
                 } else {
@@ -1884,6 +1979,14 @@ impl App {
             }
             out
         };
+        let dot_colors: Vec<egui::Color32> = rows
+            .iter()
+            .map(|command| match command.and_then(|c| self.send.page().dots.get(c)).copied() {
+                Some(2) => theme::green(),
+                Some(1) => theme::yellow(),
+                _ => theme::text_dim(),
+            })
+            .collect();
 
         egui::Frame::none()
             .inner_margin(egui::Margin {
@@ -1896,24 +1999,25 @@ impl App {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        for command in rows.iter() {
-                            let color = match command.and_then(|c| self.send.dots.get(c)).copied() {
-                                Some(2) => theme::green(),
-                                Some(1) => theme::yellow(),
-                                _ => theme::text_dim(),
-                            };
+                        for color in &dot_colors {
                             let (rect, _) = ui
                                 .allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
-                            ui.painter().circle_filled(rect.center(), 2.5, color);
+                            ui.painter().circle_filled(rect.center(), 2.5, *color);
                         }
                     });
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.send.content)
-                            .desired_rows(6)
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(6.0, 4.0))
-                            .hint_text("每行一条命令，发送时自动补回车。\n例如：\nls -l /dev | grep net\ndf -h"),
-                    );
+                    let mut content = content_snapshot;
+                    if ui
+                        .add(
+                            egui::TextEdit::multiline(&mut content)
+                                .desired_rows(6)
+                                .desired_width(f32::INFINITY)
+                                .margin(egui::Margin::symmetric(6.0, 4.0))
+                                .hint_text("每行一条命令，发送时自动补回车。"),
+                        )
+                        .changed()
+                    {
+                        self.send.page_mut().content = content;
+                    }
                 });
             });
     }
