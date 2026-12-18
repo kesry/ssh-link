@@ -391,7 +391,6 @@ struct SendPage {
     dots: Vec<u8>,
 }
 
-
 struct SendUi {
     pages: Vec<SendPage>,
     /// 当前页序号。
