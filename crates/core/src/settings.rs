@@ -12,12 +12,6 @@ pub struct Settings {
     pub data_dir: Option<String>,
     #[serde(default = "default_theme")]
     pub theme: String,
-    /// 主题模式：system（跟随系统）/ dark / light。原生端使用，Web 端只看 theme。
-    #[serde(default = "default_theme_mode")]
-    pub theme_mode: String,
-    /// 主题强调色（#RRGGBB，空表示用默认色）。
-    #[serde(default)]
-    pub accent: String,
     #[serde(default = "default_font_family")]
     pub font_family: String,
     #[serde(default = "default_font_size")]
@@ -65,12 +59,6 @@ pub struct SettingsView {
     pub data_dir: Option<String>,
     #[serde(default = "default_theme")]
     pub theme: String,
-    /// 主题模式：system（跟随系统）/ dark / light。原生端使用，Web 端只看 theme。
-    #[serde(default = "default_theme_mode")]
-    pub theme_mode: String,
-    /// 主题强调色（#RRGGBB，空表示用默认色）。
-    #[serde(default)]
-    pub accent: String,
     #[serde(default = "default_font_family")]
     pub font_family: String,
     #[serde(default = "default_font_size")]
@@ -101,8 +89,6 @@ impl Default for Settings {
         Self {
             data_dir: None,
             theme: default_theme(),
-            theme_mode: default_theme_mode(),
-            accent: String::new(),
             font_family: default_font_family(),
             font_size: default_font_size(),
             line_height: default_line_height(),
@@ -125,8 +111,6 @@ impl Default for SettingsView {
         Self {
             data_dir: None,
             theme: default_theme(),
-            theme_mode: default_theme_mode(),
-            accent: String::new(),
             font_family: default_font_family(),
             font_size: default_font_size(),
             line_height: default_line_height(),
@@ -161,8 +145,6 @@ impl Settings {
         SettingsView {
             data_dir: self.data_dir.clone(),
             theme: self.theme.clone(),
-            theme_mode: self.theme_mode.clone(),
-            accent: self.accent.clone(),
             font_family: self.font_family.clone(),
             font_size: self.font_size,
             line_height: self.line_height,
@@ -179,8 +161,6 @@ impl Settings {
     pub fn apply_view(&mut self, view: &SettingsView) {
         self.data_dir = view.data_dir.clone();
         self.theme = view.theme.clone();
-        self.theme_mode = view.theme_mode.clone();
-        self.accent = view.accent.clone();
         self.font_family = view.font_family.clone();
         self.font_size = view.font_size;
         self.line_height = view.line_height;
@@ -196,11 +176,6 @@ impl Settings {
 
 fn default_theme() -> String {
     "dark".to_string()
-}
-
-fn default_theme_mode() -> String {
-    // 默认跟随系统主题
-    "system".to_string()
 }
 
 fn default_font_family() -> String {

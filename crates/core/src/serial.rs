@@ -116,12 +116,3 @@ fn stop_bits(bits: u8) -> StopBits {
         _ => StopBits::One,
     }
 }
-
-/// 枚举本机可用串口（排序后返回，供 UI 使用）。
-pub fn list_ports() -> Vec<String> {
-    let mut ports: Vec<String> = serialport::available_ports()
-        .map(|list| list.into_iter().map(|p| p.port_name).collect())
-        .unwrap_or_default();
-    ports.sort();
-    ports
-}

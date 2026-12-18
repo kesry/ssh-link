@@ -43,8 +43,7 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=3 \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            build-essential curl wget file libudev-dev \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
+            build-essential curl wget file libudev-dev
 
       - uses: pnpm/action-setup@v4
         with:
@@ -73,27 +72,22 @@ jobs:
       - name: 前端构建
         run: pnpm build
 
-  # 桌面端只发布原生版本的安装包（不含 webview 运行时）。
-  native:
-    name: 桌面端安装包
+  build:
+    name: 构建 (${{ matrix.platform }})
     needs: verify
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            artifact: native-linux-x86_64
-            deb_arch: amd64
-          - os: ubuntu-24.04-arm
-            artifact: native-linux-aarch64
-            deb_arch: arm64
           - os: windows-latest
-            artifact: native-windows-x86_64
-            win_arch: x64
-          # Windows on ARM：GitHub 提供的原生 arm64 Windows runner。
-          - os: windows-11-arm
-            artifact: native-windows-aarch64
-            win_arch: arm64
+            platform: windows-x86_64
+            bundles: "nsis"
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            bundles: "deb appimage"
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            bundles: "deb"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -107,53 +101,16 @@ jobs:
       - name: 安装 Linux 依赖
         if: runner.os == 'Linux'
         run: |
+          # GitHub runner images ship the Microsoft apt repo, which intermittently
+          # returns 403 and aborts the whole apt run. It is irrelevant here.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
                      /etc/apt/sources.list.d/azure-cli.list \
                      /etc/apt/sources.list.d/microsoft-edge.list
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install -y -o Acquire::Retries=3 \
-            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev
-
-      - name: 构建原生程序
-        run: cargo build -p ssh-link-native --release
-
-      - name: 安装 Inno Setup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-
-      - name: 生成 Windows 安装包
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $version = $env:GITHUB_REF_NAME -replace '^v',''
-          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          if (!(Test-Path $iscc)) { throw ' 未找到 ISCC.exe，Inno Setup 安装失败' }
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & $iscc "/DMyVersion=$version" "/DMyArch=${{ matrix.win_arch }}" "/DSourceExe=$PWD\target\release\ssh-link-native.exe" "/DOutputDir=$PWD\dist" 'apps\native\installer\ssh-link.iss'
-          if ($LASTEXITCODE -ne 0) { throw 'ISCC 编译安装包失败' }
-
-      - name: 生成 Linux 安装包
-        if: runner.os == 'Linux'
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          bash apps/native/installer/build-deb.sh \
-            "$version" "${{ matrix.deb_arch }}" target/release/ssh-link-native dist
-
-      - name: 上传安装包
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: dist/*
-          if-no-files-found: error
-
-  web:
-    name: Web 前端 (Docker 用)
-    needs: verify
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            build-essential curl wget file libudev-dev
 
       - uses: pnpm/action-setup@v4
         with:
@@ -167,22 +124,29 @@ jobs:
       - name: 安装前端依赖
         run: pnpm install --frozen-lockfile
 
-      - name: 构建前端
-        run: pnpm build
+      - name: 构建安装包
+        run: pnpm tauri build --bundles ${{ matrix.bundles }}
 
-      - name: 打包静态资源
-        run: tar -czf ssh-link-web.tar.gz -C dist .
+      - name: 收集安装包
+        shell: bash
+        run: |
+          mkdir -p out
+          find target/release/bundle -type f \
+            \( -name '*.deb' -o -name '*.AppImage' -o -name '*.exe' -o -name '*.msi' \) \
+            ! -name 'linuxdeploy*' \
+            -exec cp {} out/ \;
+          ls -lh out/
 
-      - name: 上传前端产物
+      - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
-          name: web-dist
-          path: ssh-link-web.tar.gz
+          name: ssh-link-${{ matrix.platform }}
+          path: out/*
           if-no-files-found: error
 
   release:
     name: 发布到 Release
-    needs: [native, web]
+    needs: build
     runs-on: ubuntu-24.04
     steps:
       - name: 下载全部安装包

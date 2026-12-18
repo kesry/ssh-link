@@ -40,7 +40,7 @@ pub fn run() {
             let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
             let manager = SessionManager::new(events_tx);
 
-            app.manage(std::sync::Arc::new(store));
+            app.manage(store);
             app.manage(manager);
             app.manage(mcp::McpServer::default());
             app.manage(ssh_link_core::TunnelManager::default());
@@ -76,8 +76,7 @@ pub fn run() {
             if app.state::<Store>().settings_view().mcp_enabled {
                 let port = app.state::<Store>().settings_view().mcp_port;
                 let server = app.state::<mcp::McpServer>();
-                let store = app.state::<std::sync::Arc<Store>>().inner().clone();
-                if let Err(e) = server.start(store, port) {
+                if let Err(e) = server.start(app.app_handle().clone(), port) {
                     eprintln!("[mcp] autostart failed: {e}");
                 }
             }
