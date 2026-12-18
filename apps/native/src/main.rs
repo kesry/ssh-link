@@ -2774,6 +2774,13 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // eframe 会在系统主题变化、窗口事件时重置 visuals，被系统浅色主题覆盖。
+        // 检测到不一致才重新应用，避免每帧重建样式。
+        if ctx.style().visuals.panel_fill != theme::bg()
+            || ctx.style().visuals.extreme_bg_color != theme::bg_elev_2()
+        {
+            theme::apply(ctx);
+        }
         self.pump_session_events();
         self.pump_send_queue();
         self.pump_ui_msgs();
@@ -2784,6 +2791,9 @@ impl eframe::App for App {
 
         if self.needs_setup || self.locked {
             self.unlock_screen(ctx);
+            // 初始化页里点「浏览…」同样需要把选择器画出来
+            self.dir_picker_window(ctx);
+            handle_edge_resize(ctx);
             return;
         }
 
@@ -2995,7 +3005,7 @@ fn primary_button(ui: &mut egui::Ui, text: &str, height: f32) -> egui::Response 
 
 /// 登录 / 初始化页共用的居中卡片。
 fn auth_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(56.0);
+    ui.add_space((ui.available_height() * 0.20).max(48.0));
     ui.vertical_centered(|ui| {
         egui::Frame::none()
             .fill(theme::bg_panel())
