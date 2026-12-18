@@ -1331,8 +1331,8 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_width(420.0);
                         ui.horizontal(|ui| {
-                            let (icon, _) =
-                                ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                            let (icon, _) = ui
+                                .allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
                             draw_bolt(ui.painter(), icon, theme::accent());
                             ui.add_space(4.0);
                             ui.label(
@@ -3247,7 +3247,9 @@ impl App {
             self.show_settings = false;
         }
     }
+}
 
+impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // 跟随系统 / 固定主题：与当前 visuals 不一致时重新应用样式。
         theme::ensure(ctx, self.theme_mode);
