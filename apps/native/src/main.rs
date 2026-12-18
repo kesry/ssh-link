@@ -412,6 +412,14 @@ impl Default for SendUi {
 }
 
 /// 设置窗口的左侧分组（对齐 webview 版）。
+/// 命令栏弹层：历史 / 快捷命令。
+#[derive(PartialEq, Clone, Copy)]
+enum CmdPopup {
+    None,
+    History,
+    Quick,
+}
+
 #[derive(PartialEq, Clone, Copy)]
 enum SettingsTab {
     Storage,
@@ -479,6 +487,10 @@ struct App {
     settings_tab: SettingsTab,
     /// 保活间隔输入。
     keepalive_input: String,
+    /// 命令历史（最近 N 条）。
+    cmd_history: Vec<String>,
+    /// 命令栏当前打开的弹层。
+    cmd_popup: CmdPopup,
     /// 目录面板的新建目录输入（None = 未开启）。
     new_dir_name: Option<String>,
     /// 目录面板的上传本地路径输入（None = 未开启）。
@@ -559,6 +571,8 @@ impl App {
             theme_mode: theme::ThemeMode::from_str(&view.theme_mode),
             settings_tab: SettingsTab::Storage,
             keepalive_input: view.keepalive_interval.to_string(),
+            cmd_history: Vec::new(),
+            cmd_popup: CmdPopup::None,
             new_dir_name: None,
             upload_path: None,
             send: SendUi::default(),
@@ -1943,18 +1957,151 @@ impl App {
                 self.cmd_input.clear();
                 if !cmd.is_empty() {
                     self.send_bytes(format!("{cmd}\r").into_bytes());
+                    if self.cmd_history.last() != Some(&cmd) {
+                        self.cmd_history.push(cmd);
+                        if self.cmd_history.len() > 100 {
+                            self.cmd_history.remove(0);
+                        }
+                    }
                 }
                 resp.request_focus();
             }
             ui.add_space(4.0);
             if tool_button(ui, "历史", true).clicked() {
-                self.status_line = "命令历史：暂无".to_string();
+                self.cmd_popup = if self.cmd_popup == CmdPopup::History {
+                    CmdPopup::None
+                } else {
+                    CmdPopup::History
+                };
             }
             if tool_button(ui, "快捷", true).clicked() {
-                self.status_line = "快捷命令：暂无".to_string();
+                self.cmd_popup = if self.cmd_popup == CmdPopup::Quick {
+                    CmdPopup::None
+                } else {
+                    CmdPopup::Quick
+                };
             }
             ui.add_space(8.0);
         });
+    }
+
+    /// 命令栏的历史 / 快捷弹层（.cmd-pop）。
+    fn cmd_popup_window(&mut self, ctx: &egui::Context) {
+        if self.cmd_popup == CmdPopup::None {
+            return;
+        }
+        let title = if self.cmd_popup == CmdPopup::History {
+            "命令历史"
+        } else {
+            "快捷命令"
+        };
+        let mut open = true;
+        let mut picked: Option<String> = None;
+        let mut clear = false;
+
+        egui::Window::new(title)
+            .open(&mut open)
+            .resizable(false)
+            .default_width(420.0)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-16.0, -70.0))
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_elev())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(10.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(title)
+                            .size(12.0)
+                            .color(theme::text_dim()),
+                    );
+                    if self.cmd_popup == CmdPopup::History {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new("清空")
+                                            .size(11.0)
+                                            .color(theme::accent()),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
+                                clear = true;
+                            }
+                        });
+                    }
+                });
+                ui.separator();
+
+                let items: Vec<String> = if self.cmd_popup == CmdPopup::History {
+                    self.cmd_history.iter().rev().cloned().collect()
+                } else {
+                    [
+                        "df -h",
+                        "free -m",
+                        "top -b -n 1 | head -20",
+                        "ip addr",
+                        "ls -l /dev | grep tty",
+                        "cat /proc/cpuinfo | grep 'model name' | head -1",
+                        "uptime",
+                        "dmesg | tail -30",
+                    ]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect()
+                };
+
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    if items.is_empty() {
+                        ui.add_space(10.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                egui::RichText::new("暂无记录")
+                                    .size(12.0)
+                                    .color(theme::text_dim()),
+                            );
+                        });
+                        ui.add_space(10.0);
+                    }
+                    for item in &items {
+                        let row = egui::Frame::none()
+                            .rounding(egui::Rounding::same(5.0))
+                            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(item.as_str())
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(theme::text()),
+                                );
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if row.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if row.clicked() {
+                            picked = Some(item.clone());
+                        }
+                    }
+                });
+            });
+
+        if let Some(cmd) = picked {
+            self.cmd_input = cmd;
+            self.cmd_popup = CmdPopup::None;
+        }
+        if clear {
+            self.cmd_history.clear();
+        }
+        if !open {
+            self.cmd_popup = CmdPopup::None;
+        }
     }
 
     /// 状态栏（.status-bar）：左侧状态，右侧统计。
@@ -3589,6 +3736,7 @@ impl eframe::App for App {
         self.mcp_window(ctx);
         self.settings_window(ctx);
         self.dir_picker_window(ctx);
+        self.cmd_popup_window(ctx);
         self.handle_input(ctx);
         handle_edge_resize(ctx);
     }
