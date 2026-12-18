@@ -1507,9 +1507,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 7.0;
                                 ui.label(egui::RichText::new("●").size(8.0).color(dot));
-                                ui.label(
-                                    egui::RichText::new(name).size(12.5).color(theme::text()),
-                                );
+                                ui.label(egui::RichText::new(name).size(12.5).color(theme::text()));
                             });
                         });
                     // 激活标签顶部 2px 主色条
@@ -1549,7 +1547,8 @@ impl App {
                 if tool_button(ui, "断开", connected).clicked() {
                     self.disconnect();
                 }
-                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked() {
+                if tool_button(ui, if recording { "停止" } else { "录屏" }, connected).clicked()
+                {
                     self.toggle_recording();
                 }
                 if tool_button(ui, "MCP", true).clicked() {
@@ -1680,7 +1679,8 @@ impl App {
             .as_ref()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
@@ -1714,11 +1714,7 @@ impl App {
                             .color(theme::text_dim()),
                     );
                     text_field(ui, &mut self.send.interval, "1", 46.0, 24.0, false);
-                    ui.label(
-                        egui::RichText::new("s")
-                            .size(11.5)
-                            .color(theme::text_dim()),
-                    );
+                    ui.label(egui::RichText::new("s").size(11.5).color(theme::text_dim()));
                     ui.add_space(8.0);
                     let send = egui::Button::new(
                         egui::RichText::new("发送")
@@ -1767,27 +1763,17 @@ impl App {
                 })
                 .inner_margin(egui::Margin::symmetric(10.0, 4.0))
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new("第1页")
-                            .size(12.0)
-                            .color(theme::text()),
-                    );
+                    ui.label(egui::RichText::new("第1页").size(12.0).color(theme::text()));
                 });
             if ui
-                .add(
-                    egui::Button::new(egui::RichText::new("+").size(12.0))
-                        .frame(false),
-                )
+                .add(egui::Button::new(egui::RichText::new("+").size(12.0)).frame(false))
                 .on_hover_text("新建页")
                 .clicked()
             {
                 self.status_line = "当前仅支持单页发送".to_string();
             }
             if ui
-                .add(
-                    egui::Button::new(egui::RichText::new("清空").size(11.5))
-                        .frame(false),
-                )
+                .add(egui::Button::new(egui::RichText::new("清空").size(11.5)).frame(false))
                 .clicked()
             {
                 self.send.content.clear();
@@ -1855,7 +1841,8 @@ impl App {
             .as_ref()
             .map(|t| t.status == SessionStatus::Connected)
             .unwrap_or(false);
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
@@ -1904,7 +1891,8 @@ impl App {
 
     /// 状态栏（.status-bar）：左侧状态，右侧统计。
     fn status_bar(&mut self, ui: &mut egui::Ui) {
-        ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, theme::bg_elev());
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.max_rect().top() + 0.5,
@@ -2031,11 +2019,7 @@ impl App {
                 for (name, list) in &groups {
                     ui.horizontal(|ui| {
                         ui.add_space(8.0);
-                        ui.label(
-                            egui::RichText::new("▾")
-                                .size(10.0)
-                                .color(theme::text_dim()),
-                        );
+                        ui.label(egui::RichText::new("▾").size(10.0).color(theme::text_dim()));
                         ui.label(
                             egui::RichText::new(name.as_str())
                                 .size(12.0)
@@ -3845,11 +3829,7 @@ fn clock_text() -> String {
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(8);
     let local = secs as i64 + offset_hours * 3600;
-    let (h, m, sec) = (
-        (local / 3600) % 24,
-        (local / 60) % 60,
-        local % 60,
-    );
+    let (h, m, sec) = ((local / 3600) % 24, (local / 60) % 60, local % 60);
     format!("{h:02}:{m:02}:{sec:02}")
 }
 
