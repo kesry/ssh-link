@@ -1150,70 +1150,69 @@ impl App {
     fn setup_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ctx, |ui| {
             auth_card(ui, |ui| {
+                // 品牌区：沿用原有 LOGO（⚡ + SSH LINK），不做替换
                 ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("SSH LINK").strong().size(19.0));
-                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("⚡").size(20.0).color(theme::accent()));
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new("SSH LINK").strong().size(16.0));
+                    ui.add_space(3.0);
                     ui.label(
-                        egui::RichText::new("首次使用：设置数据保存位置与主密码")
-                            .size(11.5)
+                        egui::RichText::new("首次使用 · 设置数据目录与主密码")
+                            .size(11.0)
                             .color(theme::text_dim()),
                     );
                 });
                 ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(12.0);
 
-                ui.label(
-                    egui::RichText::new("数据保存位置")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
+                field_label(ui, "数据保存位置");
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.data_dir_new).desired_width(240.0));
-                    if ui.button("浏览…").clicked() {
+                    let input_w = (ui.available_width() - 64.0).max(120.0);
+                    ui.add_sized(
+                        [input_w, 30.0],
+                        egui::TextEdit::singleline(&mut self.data_dir_new),
+                    );
+                    if ui
+                        .add_sized(
+                            [58.0, 30.0],
+                            egui::Button::new(egui::RichText::new("浏览…").size(12.0)),
+                        )
+                        .clicked()
+                    {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
                     }
                 });
 
-                ui.add_space(10.0);
-                ui.label(
-                    egui::RichText::new("主密码（至少 4 位）")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
-                ui.add(
+                field_label(ui, "主密码");
+                ui.add_sized(
+                    [ui.available_width(), 30.0],
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
-                        .hint_text("主密码")
-                        .desired_width(f32::INFINITY),
+                        .hint_text("至少 4 位字符"),
                 );
 
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new("确认主密码")
-                        .size(11.5)
-                        .color(theme::text_dim()),
-                );
-                ui.add(
+                field_label(ui, "确认主密码");
+                ui.add_sized(
+                    [ui.available_width(), 30.0],
                     egui::TextEdit::singleline(&mut self.password2)
                         .password(true)
-                        .hint_text("再次输入")
-                        .desired_width(f32::INFINITY),
+                        .hint_text("再次输入以确认"),
                 );
 
-                ui.add_space(16.0);
-                let submit = egui::Button::new(
-                    egui::RichText::new("完成初始化")
-                        .size(12.5)
-                        .color(theme::text()),
-                )
-                .fill(theme::accent());
-                if ui.add_sized([336.0, 30.0], submit).clicked() {
+                ui.add_space(18.0);
+                if primary_button(ui, "完成初始化", 34.0).clicked() {
                     self.try_setup();
                 }
 
                 if !self.unlock_error.is_empty() {
                     ui.add_space(8.0);
-                    ui.colored_label(theme::danger(), self.unlock_error.as_str());
+                    ui.label(
+                        egui::RichText::new(self.unlock_error.as_str())
+                            .size(11.5)
+                            .color(theme::danger()),
+                    );
                 }
             });
         });
@@ -1227,34 +1226,42 @@ impl App {
         egui::CentralPanel::default().show(ctx, |ui| {
             auth_card(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("🔒").size(22.0));
-                    ui.label(egui::RichText::new("SSH LINK").strong().size(19.0));
-                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new("⚡").size(20.0).color(theme::accent()));
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new("SSH LINK").strong().size(16.0));
+                    ui.add_space(3.0);
                     ui.label(
                         egui::RichText::new("请输入主密码解锁主机列表")
-                            .size(11.5)
+                            .size(11.0)
                             .color(theme::text_dim()),
                     );
                 });
                 ui.add_space(16.0);
-                let resp = ui.add(
+                ui.separator();
+                ui.add_space(12.0);
+
+                field_label(ui, "主密码");
+                let resp = ui.add_sized(
+                    [ui.available_width(), 30.0],
                     egui::TextEdit::singleline(&mut self.password)
                         .password(true)
-                        .hint_text("主密码")
-                        .desired_width(f32::INFINITY),
+                        .hint_text("主密码"),
                 );
                 let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.add_space(12.0);
-                let submit =
-                    egui::Button::new(egui::RichText::new("解锁").size(12.5).color(theme::text()))
-                        .fill(theme::accent());
-                let clicked = ui.add_sized([336.0, 30.0], submit).clicked();
+
+                ui.add_space(18.0);
+                let clicked = primary_button(ui, "解锁", 34.0).clicked();
                 if entered || clicked {
                     self.try_unlock();
                 }
+
                 if !self.unlock_error.is_empty() {
                     ui.add_space(8.0);
-                    ui.colored_label(theme::danger(), self.unlock_error.as_str());
+                    ui.label(
+                        egui::RichText::new(self.unlock_error.as_str())
+                            .size(11.5)
+                            .color(theme::danger()),
+                    );
                 }
             });
         });
@@ -2961,17 +2968,42 @@ fn meter(ui: &mut egui::Ui, label: &str, value: f32, detail: &str) {
     }
 }
 
+/// 表单字段标签（左对齐，小号弱色）。
+fn field_label(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(2.0);
+    ui.label(
+        egui::RichText::new(text)
+            .size(11.0)
+            .color(theme::text_dim()),
+    );
+    ui.add_space(4.0);
+}
+
+/// 主按钮（通栏、主色、白字）。
+fn primary_button(ui: &mut egui::Ui, text: &str, height: f32) -> egui::Response {
+    let width = ui.available_width();
+    ui.add_sized(
+        [width, height],
+        egui::Button::new(
+            egui::RichText::new(text)
+                .size(12.5)
+                .color(egui::Color32::WHITE),
+        )
+        .fill(theme::accent()),
+    )
+}
+
 /// 登录 / 初始化页共用的居中卡片。
 fn auth_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space(60.0);
+    ui.add_space(56.0);
     ui.vertical_centered(|ui| {
         egui::Frame::none()
             .fill(theme::bg_panel())
             .stroke(egui::Stroke::new(1.0_f32, theme::border()))
             .rounding(egui::Rounding::same(theme::radius()))
-            .inner_margin(egui::Margin::same(22.0))
+            .inner_margin(egui::Margin::same(26.0))
             .show(ui, |ui| {
-                ui.set_width(336.0);
+                ui.set_width(360.0);
                 add(ui);
             });
     });

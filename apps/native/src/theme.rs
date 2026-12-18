@@ -142,6 +142,13 @@ pub fn radius_ctrl() -> f32 {
 /// 把令牌应用到 egui 全局样式。
 pub fn apply(ctx: &egui::Context) {
     let t = tokens();
+    // 关键：显式声明主题偏好，否则 eframe 会跟随系统（Windows 浅色）把控件刷成白底，
+    // 于是深色面板里出现白色输入框。
+    ctx.set_theme(if is_light() {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
+    });
     let mut style = (*ctx.style()).clone();
     style.visuals = if is_light() {
         egui::Visuals::light()
@@ -152,7 +159,7 @@ pub fn apply(ctx: &egui::Context) {
     let v = &mut style.visuals;
     v.panel_fill = t.bg;
     v.window_fill = t.bg_elev;
-    v.extreme_bg_color = t.bg;
+    v.extreme_bg_color = t.bg_elev_2;
     v.faint_bg_color = t.bg_elev_2;
     v.override_text_color = Some(t.text);
     v.window_stroke = egui::Stroke::new(1.0_f32, t.border);
