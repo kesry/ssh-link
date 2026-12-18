@@ -2300,8 +2300,10 @@ impl App {
         }
         let mut open = true;
         let mut connect = false;
+        dim_background(ctx, "quick");
         egui::Window::new("快速连接")
             .open(&mut open)
+            .order(egui::Order::Foreground)
             .resizable(false)
             .default_width(420.0)
             .frame(
@@ -2392,8 +2394,10 @@ impl App {
         let mut open = true;
         let mut play: Option<(String, String)> = None;
         let mut refresh = false;
+        dim_background(ctx, "recordings");
         egui::Window::new("录屏回放")
             .open(&mut open)
+            .order(egui::Order::Foreground)
             .resizable(false)
             .default_width(480.0)
             .frame(
@@ -2498,8 +2502,10 @@ impl App {
         let mut seek: Option<f64> = None;
         let mut toggle = false;
         let duration = pb.duration;
+        dim_background(ctx, "playback");
         egui::Window::new(format!("回放 · {}", pb.name))
             .open(&mut open)
+            .order(egui::Order::Foreground)
             .resizable(true)
             .default_width(720.0)
             .frame(
@@ -3561,12 +3567,14 @@ impl App {
         let mut open = true;
         let mut save: Option<HostConfig> = None;
         let mut cancel = false;
+        dim_background(ctx, "host-editor");
         egui::Window::new(if editor.id.is_empty() {
             "新建主机"
         } else {
             "编辑主机"
         })
         .open(&mut open)
+        .order(egui::Order::Foreground)
         .resizable(false)
         .default_width(440.0)
         .frame(
@@ -3677,8 +3685,10 @@ impl App {
         let mut stop_id: Option<String> = None;
         {
             let t = &mut self.tunnels_ui;
+            dim_background(ctx, "tunnels");
             egui::Window::new("SSH 隧道")
                 .open(&mut open)
+                .order(egui::Order::Foreground)
                 .resizable(false)
                 .default_width(500.0)
                 .frame(
@@ -3762,8 +3772,10 @@ impl App {
         let mut refresh = false;
         {
             let devices = &self.adb_devices;
+            dim_background(ctx, "adb");
             egui::Window::new("ADB 设备")
                 .open(&mut open)
+                .order(egui::Order::Foreground)
                 .resizable(false)
                 .default_width(440.0)
                 .frame(
@@ -3825,8 +3837,10 @@ impl App {
         let mut revoke = false;
         {
             let ui_state = &mut self.mcp_ui;
+            dim_background(ctx, "mcp");
             egui::Window::new("MCP 服务")
                 .open(&mut open)
+                .order(egui::Order::Foreground)
                 .resizable(false)
                 .default_width(480.0)
                 .frame(
@@ -3913,8 +3927,10 @@ impl App {
         let mut close = false;
         let roots = drive_roots();
 
+        dim_background(ctx, "dirpicker");
         egui::Window::new("dirpicker")
             .title_bar(false)
+            .order(egui::Order::Foreground)
             .resizable(true)
             .collapsible(false)
             .default_width(560.0)
@@ -4082,19 +4098,13 @@ impl App {
         let mut check_update = false;
         let mut open_recordings = false;
 
-        egui::Window::new("设置")
-            .open(&mut open)
-            .resizable(true)
-            .default_width(760.0)
-            .default_height(560.0)
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::bg_panel())
-                    .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
-                    .rounding(egui::Rounding::same(theme::radius()))
-                    .inner_margin(egui::Margin::same(0.0)),
-            )
-            .show(ctx, |ui| {
+        dim_background(ctx, "settings");
+        let mut close_req = false;
+        modal_window(ctx, "modal-settings", 780.0, Some(580.0)).show(ctx, |ui| {
+                ui.set_width(780.0);
+                if modal_header(ui, "设置") {
+                    close_req = true;
+                }
                 let total_h = ui.available_height() - 56.0;
                 ui.horizontal_top(|ui| {
                     // 左侧分组
@@ -4524,6 +4534,9 @@ impl App {
                 });
                 ui.add_space(8.0);
             });
+        if close_req {
+            open = false;
+        }
 
         if open_recordings {
             self.refresh_recordings();
@@ -4648,12 +4661,14 @@ impl eframe::App for App {
                     }),
             )
             .show(ctx, |ui| {
-                let hosts_h = (ui.available_height() * 0.55).max(180.0);
+                // 主机 / 目录：中间可拖拽调整高度
                 egui::TopBottomPanel::top("hosts_box")
-                    .exact_height(hosts_h)
+                    .resizable(true)
+                    .default_height(280.0)
+                    .height_range(egui::Rangef::new(120.0, 2400.0))
                     .frame(egui::Frame::none())
                     .show_inside(ui, |ui| self.host_panel(ui));
-                ui.add_space(8.0);
+                // 目录面板填满剩余空间
                 self.files_panel(ui);
             });
 
@@ -4689,7 +4704,9 @@ impl eframe::App for App {
             .show(ctx, |ui| {
                 panel_frame().show(ui, |ui| {
                     egui::TopBottomPanel::bottom("sendpanel")
-                        .exact_height(168.0)
+                        .resizable(true)
+                        .default_height(170.0)
+                        .height_range(egui::Rangef::new(120.0, 520.0))
                         .frame(egui::Frame::none().fill(theme::bg_elev()))
                         .show_inside(ui, |ui| self.send_panel(ui));
                     egui::TopBottomPanel::bottom("cmdbar")
@@ -5072,6 +5089,90 @@ fn sheet_header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
                 .color(theme::text_dim()),
         );
     });
+}
+
+/// 模态遮罩：全屏半透明层，吞掉点击，让下面的界面不可交互。
+fn dim_background(ctx: &egui::Context, id: &str) {
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new(("modal-dim", id)))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(120));
+        });
+}
+
+/// 模态卡片的标题栏：左标题、右关闭按钮；返回 true 表示请求关闭。
+fn modal_header(ui: &mut egui::Ui, title: &str) -> bool {
+    let mut close = false;
+    egui::Frame::none()
+        .inner_margin(egui::Margin::symmetric(16.0, 11.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(title).size(13.0).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::vec2(22.0, 20.0), egui::Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::Rounding::same(5.0),
+                            theme::bg_elev_2(),
+                        );
+                    }
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "×",
+                        egui::FontId::proportional(14.0),
+                        if resp.hovered() {
+                            theme::danger()
+                        } else {
+                            theme::text_dim()
+                        },
+                    );
+                    if resp.clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        ui.cursor().top(),
+        egui::Stroke::new(1.0_f32, theme::border_subtle()),
+    );
+    close
+}
+
+/// 模态卡片容器：无系统标题栏 + 卡片外观 + 居中。
+fn modal_window<'a>(
+    ctx: &egui::Context,
+    id: &str,
+    width: f32,
+    height: Option<f32>,
+) -> egui::Window<'a> {
+    let mut win = egui::Window::new(id)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+        .order(egui::Order::Foreground)
+        .frame(
+            egui::Frame::none()
+                .fill(theme::bg_panel())
+                .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                .rounding(egui::Rounding::same(theme::radius()))
+                .inner_margin(egui::Margin::same(0.0)),
+        );
+    win = if let Some(h) = height {
+        win.fixed_size(egui::vec2(width, h))
+    } else {
+        win.fixed_width(width)
+    };
+    win
 }
 
 /// 用系统默认程序打开链接（不引入额外依赖）。
