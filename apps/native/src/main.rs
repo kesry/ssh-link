@@ -5170,7 +5170,7 @@ fn modal_window<'a>(
     win = if let Some(h) = height {
         win.fixed_size(egui::vec2(width, h))
     } else {
-        win.fixed_width(width)
+        win.default_width(width).min_width(width).max_width(width)
     };
     win
 }
