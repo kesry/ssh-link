@@ -1186,64 +1186,69 @@ fn save_recording(
 impl App {
     fn setup_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().show(ctx, |ui| {
-            auth_card(ui, |ui| {
-                // 品牌区：沿用原有 LOGO（⚡ + SSH LINK），不做替换
-                ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("⚡").size(20.0).color(theme::accent()));
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new("SSH LINK").strong().size(16.0));
-                    ui.add_space(3.0);
-                    ui.label(
-                        egui::RichText::new("首次使用 · 设置数据目录与主密码")
-                            .size(11.0)
-                            .color(theme::text_dim()),
-                    );
-                });
+            sheet_card(ui, |ui| {
+                sheet_header(ui, "SSH LINK", "首次使用 · 设置数据目录与主密码");
                 ui.add_space(16.0);
                 ui.separator();
                 ui.add_space(12.0);
 
-                field_label(ui, "数据保存位置");
+                // 数据目录一行：输入框 + 浏览…
                 ui.horizontal(|ui| {
-                    let input_w = (ui.available_width() - 64.0).max(120.0);
+                    ui.add_space(2.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(FORM_LABEL_W, theme::CONTROL_H),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.label(egui::RichText::new("数据目录").size(13.0));
+                        },
+                    );
+                    ui.add_space(10.0);
                     ui.add_sized(
-                        [input_w, theme::CONTROL_H],
+                        [FORM_FIELD_W - 74.0, theme::CONTROL_H],
                         egui::TextEdit::singleline(&mut self.data_dir_new),
                     );
+                    ui.add_space(6.0);
                     if secondary_button(ui, "浏览…", 62.0).clicked() {
                         let start = PathBuf::from(self.data_dir_new.trim());
                         self.dir_picker = Some(DirPicker::new(DirTarget::Setup, start));
                     }
                 });
 
-                field_label(ui, "主密码");
-                ui.add_sized(
-                    [ui.available_width(), theme::CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.password)
-                        .password(true)
-                        .hint_text("至少 4 位字符"),
-                );
+                ui.add_space(8.0);
+                form_row(ui, "主密码", |ui| {
+                    ui.add_sized(
+                        [FORM_FIELD_W, theme::CONTROL_H],
+                        egui::TextEdit::singleline(&mut self.password)
+                            .password(true)
+                            .hint_text("至少 4 位字符"),
+                    );
+                });
 
-                field_label(ui, "确认主密码");
-                ui.add_sized(
-                    [ui.available_width(), theme::CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.password2)
-                        .password(true)
-                        .hint_text("再次输入以确认"),
-                );
-
-                ui.add_space(18.0);
-                if primary_button(ui, "完成初始化", 30.0).clicked() {
-                    self.try_setup();
-                }
+                ui.add_space(8.0);
+                form_row(ui, "确认密码", |ui| {
+                    ui.add_sized(
+                        [FORM_FIELD_W, theme::CONTROL_H],
+                        egui::TextEdit::singleline(&mut self.password2)
+                            .password(true)
+                            .hint_text("再次输入"),
+                    );
+                });
 
                 if !self.unlock_error.is_empty() {
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(self.unlock_error.as_str())
-                            .size(11.5)
+                            .size(12.0)
                             .color(theme::danger()),
                     );
+                }
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(10.0);
+                let (_, ok) = sheet_buttons(ui, "继续");
+                if ok {
+                    self.try_setup();
                 }
             });
         });
@@ -1255,44 +1260,39 @@ impl App {
             return;
         }
         egui::CentralPanel::default().show(ctx, |ui| {
-            auth_card(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.label(egui::RichText::new("⚡").size(20.0).color(theme::accent()));
-                    ui.add_space(2.0);
-                    ui.label(egui::RichText::new("SSH LINK").strong().size(16.0));
-                    ui.add_space(3.0);
-                    ui.label(
-                        egui::RichText::new("请输入主密码解锁主机列表")
-                            .size(11.0)
-                            .color(theme::text_dim()),
-                    );
-                });
+            sheet_card(ui, |ui| {
+                sheet_header(ui, "SSH LINK", "输入主密码解锁主机列表");
                 ui.add_space(16.0);
                 ui.separator();
                 ui.add_space(12.0);
 
-                field_label(ui, "主密码");
-                let resp = ui.add_sized(
-                    [ui.available_width(), theme::CONTROL_H],
-                    egui::TextEdit::singleline(&mut self.password)
-                        .password(true)
-                        .hint_text("主密码"),
-                );
-                let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-
-                ui.add_space(18.0);
-                let clicked = primary_button(ui, "解锁", 30.0).clicked();
-                if entered || clicked {
-                    self.try_unlock();
-                }
+                form_row(ui, "主密码", |ui| {
+                    let resp = ui.add_sized(
+                        [FORM_FIELD_W, theme::CONTROL_H],
+                        egui::TextEdit::singleline(&mut self.password)
+                            .password(true)
+                            .hint_text("主密码"),
+                    );
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        self.try_unlock();
+                    }
+                });
 
                 if !self.unlock_error.is_empty() {
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
                     ui.label(
                         egui::RichText::new(self.unlock_error.as_str())
-                            .size(11.5)
+                            .size(12.0)
                             .color(theme::danger()),
                     );
+                }
+
+                ui.add_space(16.0);
+                ui.separator();
+                ui.add_space(10.0);
+                let (_, ok) = sheet_buttons(ui, "解锁");
+                if ok {
+                    self.try_unlock();
                 }
             });
         });
@@ -1347,12 +1347,30 @@ impl App {
             if !(self.needs_setup || self.locked) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(10.0);
-                    if icon_action(ui, "⚙", "设置").clicked() {
+                    if toolbar_text(ui, "设置").clicked() {
                         self.show_settings = !self.show_settings;
                     }
                     let light = theme::is_light();
-                    if icon_action(ui, if light { "☀" } else { "☾" }, "切换主题").clicked()
-                    {
+                    let (icon_rect, icon_resp) = ui
+                        .allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
+                    if icon_resp.hovered() {
+                        ui.painter().rect_filled(
+                            icon_rect,
+                            egui::Rounding::same(6.0),
+                            theme::bg_elev_2(),
+                        );
+                    }
+                    draw_theme_icon(
+                        ui.painter(),
+                        icon_rect,
+                        light,
+                        if icon_resp.hovered() {
+                            theme::text()
+                        } else {
+                            theme::text_dim()
+                        },
+                    );
+                    if icon_resp.on_hover_text("切换主题").clicked() {
                         let next = if light {
                             theme::ThemeMode::Dark
                         } else {
@@ -1360,7 +1378,7 @@ impl App {
                         };
                         self.set_theme_mode(ui.ctx(), next);
                     }
-                    if icon_action(ui, "▶", "快速连接").clicked() {
+                    if toolbar_text(ui, "连接").clicked() {
                         self.editor = Some(HostEditor::blank());
                     }
                 });
@@ -1784,17 +1802,17 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("主机").strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_action(ui, "＋", "新建主机").clicked() {
+                if toolbar_text(ui, "新建").clicked() {
                     self.editor = Some(HostEditor::blank());
                 }
-                if icon_action(ui, "↻", "重新加载").clicked() {
+                if toolbar_text(ui, "刷新").clicked() {
                     self.reload_hosts();
                 }
             });
         });
 
         ui.horizontal(|ui| {
-            if icon_action(ui, "🔍", "搜索").clicked() {
+            if toolbar_text(ui, "清除").clicked() {
                 self.host_filter.clear();
             }
             ui.add(
@@ -2065,7 +2083,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("系统").strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_action(ui, "↻", "立即刷新").clicked() {
+                if toolbar_text(ui, "刷新").clicked() {
                     self.metrics_pending = false;
                     self.refresh_metrics_if_needed();
                 }
@@ -2180,7 +2198,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("文件").strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_action(ui, "↻", "刷新").clicked() {
+                if toolbar_text(ui, "刷新").clicked() {
                     self.refresh_files();
                 }
             });
@@ -2203,7 +2221,7 @@ impl App {
         let mut download_entry: Option<FileEntry> = None;
 
         ui.horizontal(|ui| {
-            if icon_action(ui, "↑", "上级目录").clicked() {
+            if toolbar_text(ui, "上级").clicked() {
                 do_parent = true;
             }
             // 面包屑：可点击的路径段
@@ -2237,15 +2255,19 @@ impl App {
                         .inner_margin(egui::Margin::symmetric(6.0, 3.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(if entry.is_dir { "▸" } else { "·" })
-                                        .size(12.0)
-                                        .color(if entry.is_dir {
-                                            theme::accent()
-                                        } else {
-                                            theme::text_dim()
-                                        }),
+                                let (icon_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(9.0, 9.0),
+                                    egui::Sense::hover(),
                                 );
+                                if entry.is_dir {
+                                    draw_triangle(ui.painter(), icon_rect, theme::accent());
+                                } else {
+                                    ui.painter().circle_filled(
+                                        icon_rect.center(),
+                                        1.5,
+                                        theme::text_dim(),
+                                    );
+                                }
                                 ui.label(
                                     egui::RichText::new(entry.name.as_str())
                                         .size(12.0)
@@ -2660,75 +2682,154 @@ impl App {
         }
     }
 
+    /// macOS 打开面板风格的目录选择器。
     fn dir_picker_window(&mut self, ctx: &egui::Context) {
-        // 先取出，避免与 self 的其它借用冲突；处理完再放回。
         let Some(mut picker) = self.dir_picker.take() else {
             return;
         };
-        let mut open = true;
         let mut navigate: Option<PathBuf> = None;
         let mut chosen: Option<PathBuf> = None;
         let mut close = false;
         let roots = drive_roots();
 
-        egui::Window::new("选择数据保存位置")
-            .open(&mut open)
+        egui::Window::new("dirpicker")
+            .title_bar(false)
             .resizable(true)
+            .collapsible(false)
             .default_width(560.0)
+            .default_height(380.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(18.0)),
+            )
             .show(ctx, |ui| {
+                ui.set_width(524.0);
+                // 顶部：居中小标题
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new("选择数据保存位置").size(13.0).strong());
+                });
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                // 路径行：上级 + 当前路径
                 ui.horizontal(|ui| {
-                    if ui.button("↑ 上级").clicked() {
+                    if secondary_button(ui, "↑", 30.0)
+                        .on_hover_text("上级文件夹")
+                        .clicked()
+                    {
                         if let Some(parent) = picker.path.parent() {
                             navigate = Some(parent.to_path_buf());
                         }
                     }
-                    ui.label(egui::RichText::new(picker.path.display().to_string()).monospace());
+                    ui.label(
+                        egui::RichText::new(picker.path.display().to_string())
+                            .size(12.0)
+                            .color(theme::text()),
+                    );
                 });
 
                 if !roots.is_empty() {
+                    ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         for root in &roots {
-                            let label = root.display().to_string();
-                            if ui.small_button(label).clicked() {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        egui::RichText::new(root.display().to_string()).size(11.0),
+                                    )
+                                    .frame(false),
+                                )
+                                .clicked()
+                            {
                                 navigate = Some(root.clone());
                             }
                         }
                     });
                 }
 
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height(280.0)
+                ui.add_space(6.0);
+                // 文件列表
+                egui::Frame::none()
+                    .fill(theme::bg_elev_2())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(6.0))
+                    .inner_margin(egui::Margin::same(4.0))
                     .show(ui, |ui| {
-                        if picker.dirs.is_empty() && picker.error.is_empty() {
-                            ui.label(egui::RichText::new("（没有子文件夹）").weak());
-                        }
-                        for dir in &picker.dirs {
-                            let name = dir
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| dir.display().to_string());
-                            if ui.selectable_label(false, format!("📁 {name}")).clicked() {
-                                navigate = Some(dir.clone());
-                            }
-                        }
-                        if !picker.error.is_empty() {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(220, 90, 80),
-                                picker.error.as_str(),
-                            );
-                        }
+                        egui::ScrollArea::vertical()
+                            .max_height(200.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                if picker.dirs.is_empty() && picker.error.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new("（没有子文件夹）")
+                                            .size(12.0)
+                                            .color(theme::text_dim()),
+                                    );
+                                }
+                                for dir in &picker.dirs {
+                                    let name = dir
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| dir.display().to_string());
+                                    let row = egui::Frame::none()
+                                        .rounding(egui::Rounding::same(4.0))
+                                        .inner_margin(egui::Margin::symmetric(6.0, 3.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                let (icon_rect, _) = ui.allocate_exact_size(
+                                                    egui::vec2(9.0, 9.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                draw_triangle(
+                                                    ui.painter(),
+                                                    icon_rect,
+                                                    theme::accent(),
+                                                );
+                                                ui.label(egui::RichText::new(name).size(12.5));
+                                            });
+                                        })
+                                        .response
+                                        .interact(egui::Sense::click());
+                                    if row.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if row.clicked() {
+                                        navigate = Some(dir.clone());
+                                    }
+                                }
+                                if !picker.error.is_empty() {
+                                    ui.label(
+                                        egui::RichText::new(picker.error.as_str())
+                                            .size(11.5)
+                                            .color(theme::text_dim()),
+                                    );
+                                }
+                            });
                     });
 
-                ui.separator();
+                ui.add_space(12.0);
+                // 底部：取消 / 选择
                 ui.horizontal(|ui| {
-                    if ui.button("选择此文件夹").clicked() {
-                        chosen = Some(picker.path.clone());
-                        close = true;
-                    }
-                    if ui.button("取消").clicked() {
-                        close = true;
-                    }
+                    ui.label(
+                        egui::RichText::new(picker.path.display().to_string())
+                            .size(11.0)
+                            .color(theme::text_dim()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, "选择", 76.0, 26.0).clicked() {
+                            chosen = Some(picker.path.clone());
+                            close = true;
+                        }
+                        ui.add_space(8.0);
+                        if secondary_button(ui, "取消", 68.0).clicked() {
+                            close = true;
+                        }
+                    });
                 });
             });
 
@@ -2742,9 +2843,7 @@ impl App {
                 DirTarget::Settings => self.data_dir_input = text,
             }
         }
-        if close || !open {
-            // 已选择或取消：不再放回。
-        } else {
+        if !close {
             self.dir_picker = Some(picker);
         }
     }
@@ -2848,6 +2947,7 @@ impl eframe::App for App {
 
         egui::SidePanel::left("hosts")
             .resizable(true)
+            .min_width(220.0)
             .default_width(300.0)
             .frame(
                 egui::Frame::none()
@@ -2859,6 +2959,7 @@ impl eframe::App for App {
         if self.right_tab != RightTab::None {
             egui::SidePanel::right("right")
                 .resizable(true)
+                .min_width(260.0)
                 .default_width(320.0)
                 .frame(
                     egui::Frame::none()
@@ -2937,25 +3038,70 @@ fn window_dot(ui: &mut egui::Ui, color: egui::Color32, tip: &str) -> egui::Respo
     resp.on_hover_text(tip)
 }
 
-/// 顶栏/面板里的纯图标按钮。
-fn icon_action(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
-    if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, egui::Rounding::same(6.0), theme::bg_elev_2());
+/// 闪电（应用标识）。
+fn draw_bolt(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let (w, h) = (rect.width(), rect.height());
+    let at = |x: f32, y: f32| egui::pos2(rect.min.x + x * w, rect.min.y + y * h);
+    painter.add(egui::Shape::convex_polygon(
+        vec![at(0.56, 0.08), at(0.20, 0.56), at(0.50, 0.56)],
+        color,
+        egui::Stroke::NONE,
+    ));
+    painter.add(egui::Shape::convex_polygon(
+        vec![at(0.78, 0.40), at(0.48, 0.40), at(0.42, 0.94)],
+        color,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// 小三角（目录 / 播放）。
+fn draw_triangle(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+    let (w, h) = (rect.width(), rect.height());
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            egui::pos2(rect.min.x + 0.28 * w, rect.min.y + 0.18 * h),
+            egui::pos2(rect.min.x + 0.28 * w, rect.min.y + 0.82 * h),
+            egui::pos2(rect.min.x + 0.78 * w, rect.min.y + 0.50 * h),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// 月亮 / 太阳（主题切换）。
+fn draw_theme_icon(painter: &egui::Painter, rect: egui::Rect, light: bool, color: egui::Color32) {
+    let c = rect.center();
+    let r = rect.width().min(rect.height()) * 0.30;
+    if light {
+        painter.circle_filled(c, r, color);
+        for i in 0..8 {
+            let a = std::f32::consts::TAU * (i as f32) / 8.0;
+            let dir = egui::vec2(a.cos(), a.sin());
+            painter.line_segment(
+                [c + dir * (r + 1.5), c + dir * (r + 3.5)],
+                egui::Stroke::new(1.2_f32, color),
+            );
+        }
+    } else {
+        painter.circle_filled(c, r, color);
+        painter.circle_filled(
+            c + egui::vec2(r * 0.55, -r * 0.35),
+            r * 0.92,
+            theme::bg_elev(),
+        );
     }
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        egui::FontId::proportional(13.0),
-        if resp.hovered() {
-            theme::text()
-        } else {
-            theme::text_dim()
-        },
-    );
-    resp.on_hover_text(tip)
+}
+
+/// 顶栏里的纯文字按钮（避免字体缺字）。
+fn toolbar_text(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            egui::RichText::new(label)
+                .size(12.5)
+                .color(theme::text()),
+        )
+        .frame(false),
+    )
 }
 
 /// 统一的卡片容器。
@@ -3012,20 +3158,8 @@ fn meter(ui: &mut egui::Ui, label: &str, value: f32, detail: &str) {
     }
 }
 
-/// 表单字段标签（左对齐，小号弱色）。
-fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(2.0);
-    ui.label(
-        egui::RichText::new(text)
-            .size(11.0)
-            .color(theme::text_dim()),
-    );
-    ui.add_space(4.0);
-}
-
-/// 主按钮（通栏、主色、白字）。
-fn primary_button(ui: &mut egui::Ui, text: &str, height: f32) -> egui::Response {
-    let width = ui.available_width();
+/// 主按钮（系统蓝、白字，支持固定宽度）。
+fn primary_button(ui: &mut egui::Ui, text: &str, width: f32, height: f32) -> egui::Response {
     ui.add_sized(
         [width, height],
         egui::Button::new(
@@ -3034,33 +3168,102 @@ fn primary_button(ui: &mut egui::Ui, text: &str, height: f32) -> egui::Response 
                 .color(egui::Color32::WHITE),
         )
         .fill(theme::accent())
-        .rounding(egui::Rounding::same(theme::radius_ctrl())),
+        .rounding(egui::Rounding::same(6.0)),
     )
 }
 
 /// 次级按钮（macOS：白底细边）。
 fn secondary_button(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     ui.add_sized(
-        [width, theme::CONTROL_H],
-        egui::Button::new(egui::RichText::new(text).size(12.5))
+        [width, 26.0],
+        egui::Button::new(egui::RichText::new(text).size(13.0))
             .fill(theme::bg_elev_2())
-            .rounding(egui::Rounding::same(theme::radius_ctrl())),
+            .rounding(egui::Rounding::same(6.0)),
     )
 }
 
-/// 登录 / 初始化页共用的居中卡片（macOS 弹窗观感）。
-fn auth_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    ui.add_space((ui.available_height() * 0.22).max(40.0));
+/// 表单行宽度（macOS：标签右对齐 + 右侧控件固定宽度）。
+const FORM_LABEL_W: f32 = 92.0;
+const FORM_FIELD_W: f32 = 232.0;
+
+/// 一行 macOS 表单：左侧标签右对齐，右侧控件固定宽度。
+fn form_row(ui: &mut egui::Ui, label: &str, field: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_space(2.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(FORM_LABEL_W, theme::CONTROL_H),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(label)
+                        .size(13.0)
+                        .color(theme::text()),
+                );
+            },
+        );
+        ui.add_space(10.0);
+        ui.allocate_ui_with_layout(
+            egui::vec2(FORM_FIELD_W, theme::CONTROL_H),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_width(FORM_FIELD_W);
+                field(ui);
+            },
+        );
+    });
+}
+
+/// sheet 底部的按钮行（macOS：右下角，次要在左、主按钮在右）。
+fn sheet_buttons(ui: &mut egui::Ui, primary: &str) -> (bool, bool) {
+    let mut cancel = false;
+    let mut ok = false;
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if primary_button(ui, primary, 84.0, 26.0).clicked() {
+                ok = true;
+            }
+            ui.add_space(8.0);
+            if secondary_button(ui, "取消", 68.0).clicked() {
+                cancel = true;
+            }
+        });
+    });
+    (cancel, ok)
+}
+
+/// macOS 风格 sheet 卡片：居中、白底、圆角 12、内部留白 22。
+fn sheet_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.add_space((ui.available_height() * 0.16).max(36.0));
     ui.vertical_centered(|ui| {
         egui::Frame::none()
             .fill(theme::bg_panel())
             .stroke(egui::Stroke::new(1.0_f32, theme::border_subtle()))
             .rounding(egui::Rounding::same(theme::radius()))
-            .inner_margin(egui::Margin::symmetric(28.0, 26.0))
+            .inner_margin(egui::Margin::same(22.0))
             .show(ui, |ui| {
-                ui.set_width(340.0);
+                ui.set_width(380.0);
                 add(ui);
             });
+    });
+}
+
+/// sheet 顶部的图标 + 标题 + 副标题（macOS 统一排版）。
+fn sheet_header(ui: &mut egui::Ui, title: &str, subtitle: &str) {
+    ui.vertical_centered(|ui| {
+        // 应用图标：圆角方块 + 闪电
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, egui::Rounding::same(14.0), theme::accent());
+        let bolt = egui::Rect::from_center_size(rect.center(), egui::vec2(26.0, 26.0));
+        draw_bolt(ui.painter(), bolt, egui::Color32::WHITE);
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new(title).size(17.0).strong());
+        ui.add_space(3.0);
+        ui.label(
+            egui::RichText::new(subtitle)
+                .size(12.0)
+                .color(theme::text_dim()),
+        );
     });
 }
 
@@ -3271,27 +3474,86 @@ fn cjk_font_candidates() -> Vec<PathBuf> {
 }
 
 /// egui 自带字体没有中日韩字形，这里补一个系统字体作为回退，否则中文显示为方块。
+/// 系统界面字体位置（macOS 上是 SF Pro，Windows 上是 Segoe UI）。
+fn ui_font_candidates() -> Vec<PathBuf> {
+    let mut list: Vec<PathBuf> = Vec::new();
+    if let Ok(p) = std::env::var("SSH_LINK_UI_FONT") {
+        if !p.trim().is_empty() {
+            list.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for p in [
+            "/System/Library/Fonts/SFNS.ttf",
+            "/System/Library/Fonts/SFNSDisplay.ttf",
+            "/System/Library/Fonts/Helvetica.ttc",
+            "/Library/Fonts/Arial.ttf",
+        ] {
+            list.push(PathBuf::from(p));
+        }
+    }
+    #[cfg(windows)]
+    {
+        for name in ["segoeui.ttf", "segoeuib.ttf", "tahoma.ttf"] {
+            list.push(PathBuf::from(format!("C:\\Windows\\Fonts\\{name}")));
+        }
+        if let Ok(windir) = std::env::var("WINDIR") {
+            for name in ["segoeui.ttf", "tahoma.ttf"] {
+                list.push(PathBuf::from(&windir).join("Fonts").join(name));
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for p in [
+            "/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        ] {
+            list.push(PathBuf::from(p));
+        }
+    }
+    list
+}
+
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let Some(path) = cjk_font_candidates().into_iter().find(|p| p.exists()) else {
-        ctx.set_fonts(fonts);
-        return;
-    };
-    let Ok(bytes) = std::fs::read(&path) else {
-        ctx.set_fonts(fonts);
-        return;
-    };
-    fonts
-        .font_data
-        .insert("cjk".to_owned(), egui::FontData::from_owned(bytes));
-    // 比例字体与等宽字体都追加为回退，终端里的中文同样能显示。
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+
+    // 系统 UI 字体作为首选比例字体（macOS 观感的关键：SF Pro / Segoe UI）
+    if let Some(bytes) = ui_font_candidates()
+        .into_iter()
+        .find(|p| p.exists())
+        .and_then(|p| std::fs::read(p).ok())
+    {
+        fonts
+            .font_data
+            .insert("ui".to_owned(), egui::FontData::from_owned(bytes));
         fonts
             .families
-            .entry(family)
+            .entry(egui::FontFamily::Proportional)
             .or_default()
-            .push("cjk".to_owned());
+            .insert(0, "ui".to_owned());
     }
+
+    // 中文字形回退
+    if let Some(bytes) = cjk_font_candidates()
+        .into_iter()
+        .find(|p| p.exists())
+        .and_then(|p| std::fs::read(p).ok())
+    {
+        fonts
+            .font_data
+            .insert("cjk".to_owned(), egui::FontData::from_owned(bytes));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .push("cjk".to_owned());
+        }
+    }
+
     ctx.set_fonts(fonts);
 }
 
