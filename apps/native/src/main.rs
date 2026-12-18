@@ -2747,7 +2747,6 @@ impl App {
             self.sel_start = Some((0, 0));
             self.sel_end = Some((rows.saturating_sub(1), cols.saturating_sub(1)));
         }
-
     }
 
     fn system_panel(&mut self, ui: &mut egui::Ui) {
