@@ -383,6 +383,89 @@ fn drive_roots() -> Vec<PathBuf> {
 }
 
 /// 底部批量发送面板。
+/// 录屏回放状态。
+struct Playback {
+    name: String,
+    /// (相对时间秒, base64 数据)
+    events: Vec<(f64, String)>,
+    /// 已消费到的事件下标。
+    cursor: usize,
+    parser: vt100::Parser,
+    /// 已推进的虚拟时间（秒）。
+    elapsed: f64,
+    duration: f64,
+    playing: bool,
+}
+
+impl Playback {
+    fn new(name: String, events: Vec<(f64, String)>) -> Self {
+        let duration = events.last().map(|(t, _)| *t).unwrap_or(0.0);
+        let mut pb = Self {
+            name,
+            events,
+            cursor: 0,
+            parser: vt100::Parser::new(30, 100, 0),
+            elapsed: 0.0,
+            duration,
+            playing: true,
+        };
+        pb.rebuild();
+        pb
+    }
+
+    /// 从 0 重建到当前时间点。
+    fn rebuild(&mut self) {
+        self.parser = vt100::Parser::new(30, 100, 0);
+        self.cursor = 0;
+        let target = self.elapsed;
+        while self.cursor < self.events.len() && self.events[self.cursor].0 <= target {
+            let data = &self.events[self.cursor].1;
+            if let Ok(bytes) = B64.decode(data) {
+                self.parser.process(&bytes);
+            }
+            self.cursor += 1;
+        }
+    }
+
+    /// 推进虚拟时间。
+    fn advance(&mut self, dt: f64) {
+        if !self.playing {
+            return;
+        }
+        self.elapsed = (self.elapsed + dt).min(self.duration);
+        while self.cursor < self.events.len() && self.events[self.cursor].0 <= self.elapsed {
+            let data = &self.events[self.cursor].1;
+            if let Ok(bytes) = B64.decode(data) {
+                self.parser.process(&bytes);
+            }
+            self.cursor += 1;
+        }
+        if self.elapsed >= self.duration {
+            self.playing = false;
+        }
+    }
+
+    /// 当前画面文本。
+    fn screen_text(&self) -> String {
+        let screen = self.parser.screen();
+        let (rows, cols) = screen.size();
+        let mut out = String::new();
+        for row in 0..rows {
+            let mut line = String::new();
+            for col in 0..cols {
+                if let Some(cell) = screen.cell(row, col) {
+                    line.push_str(&cell.contents());
+                } else {
+                    line.push(' ');
+                }
+            }
+            out.push_str(line.trim_end());
+            out.push('\n');
+        }
+        out
+    }
+}
+
 /// 发送面板的一页。
 #[derive(Default)]
 struct SendPage {
@@ -522,6 +605,18 @@ struct App {
     import_path: String,
     /// 正在拖拽的主机 id（用于拖到分组）。
     drag_host: Option<String>,
+    /// 快速连接弹窗是否打开。
+    quick_open: bool,
+    quick_host: String,
+    quick_port: String,
+    quick_user: String,
+    quick_password: String,
+    quick_error: String,
+    /// 录屏列表窗口。
+    show_recordings: bool,
+    recordings: Vec<(String, String)>,
+    /// 当前回放状态。
+    playback: Option<Playback>,
     /// 终端选区起点（行, 列）。
     sel_start: Option<(u16, u16)>,
     /// 终端选区终点。
@@ -617,6 +712,15 @@ impl App {
             accent_hex: view.accent.clone(),
             import_path: String::new(),
             drag_host: None,
+            quick_open: false,
+            quick_host: String::new(),
+            quick_port: "22".to_string(),
+            quick_user: "root".to_string(),
+            quick_password: String::new(),
+            quick_error: String::new(),
+            show_recordings: false,
+            recordings: Vec::new(),
+            playback: None,
             sel_start: None,
             sel_end: None,
             new_dir_name: None,
@@ -649,6 +753,29 @@ impl App {
         if self.active_id == id {
             self.active_id = self.terms.last().map(|t| t.id.clone()).unwrap_or_default();
         }
+    }
+
+    /// 扫描数据目录 session/ 下的 .cast 文件。
+    fn refresh_recordings(&mut self) {
+        self.recordings.clear();
+        let Some(dir) = self.store.data_dir() else {
+            return;
+        };
+        let session_dir = std::path::Path::new(&dir).join("session");
+        let Ok(entries) = std::fs::read_dir(&session_dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("cast") {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                self.recordings.push((name, path.display().to_string()));
+            }
+        }
+        self.recordings.sort_by(|a, b| b.0.cmp(&a.0));
     }
 
     /// 把当前主机导出成 JSON（写到数据目录）。
@@ -1608,8 +1735,8 @@ impl App {
                         };
                         self.set_theme_mode(ui.ctx(), next);
                     }
-                    if head_icon(ui, "▶", "连接").clicked() {
-                        self.editor = Some(HostEditor::blank());
+                    if head_icon(ui, "▶", "快速连接").clicked() {
+                        self.quick_open = true;
                     }
                 });
             }
@@ -2162,6 +2289,265 @@ impl App {
         });
     }
 
+    /// 快速连接弹窗：填完直接连，不落主机列表。
+    fn quick_connect_window(&mut self, ctx: &egui::Context) {
+        if !self.quick_open {
+            return;
+        }
+        let mut open = true;
+        let mut connect = false;
+        egui::Window::new("快速连接")
+            .open(&mut open)
+            .resizable(false)
+            .default_width(420.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+            .show(ctx, |ui| {
+                field_caption(ui, "主机");
+                let w = ui.available_width();
+                text_field(ui, &mut self.quick_host, "IP 或域名", w, 28.0, false);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        field_caption(ui, "端口");
+                        text_field(ui, &mut self.quick_port, "22", 80.0, 28.0, false);
+                    });
+                    ui.add_space(10.0);
+                    ui.vertical(|ui| {
+                        field_caption(ui, "用户名");
+                        text_field(ui, &mut self.quick_user, "root", 150.0, 28.0, false);
+                    });
+                });
+                ui.add_space(8.0);
+                field_caption(ui, "密码（留空走 ssh-agent）");
+                let w2 = ui.available_width();
+                text_field(ui, &mut self.quick_password, "密码", w2, 28.0, true);
+
+                if !self.quick_error.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(self.quick_error.as_str())
+                            .size(12.0)
+                            .color(theme::danger()),
+                    );
+                }
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_button(ui, "连接", 84.0, 28.0).clicked() {
+                            connect = true;
+                        }
+                        ui.add_space(8.0);
+                        if secondary_button(ui, "取消", 72.0).clicked() {
+                            self.quick_open = false;
+                        }
+                    });
+                });
+            });
+
+        if connect {
+            let host = self.quick_host.trim().to_string();
+            if host.is_empty() {
+                self.quick_error = "请填写主机地址".to_string();
+            } else {
+                let auth = if self.quick_password.trim().is_empty() {
+                    AuthMethod::Agent
+                } else {
+                    AuthMethod::Password {
+                        password: self.quick_password.clone(),
+                    }
+                };
+                let cfg = HostConfig {
+                    name: format!("{}@{}", self.quick_user.trim(), host),
+                    host,
+                    port: self.quick_port.trim().parse().unwrap_or(22),
+                    username: self.quick_user.trim().to_string(),
+                    auth,
+                    ..Default::default()
+                };
+                self.quick_open = false;
+                self.quick_password.clear();
+                self.connect(cfg, 100, 30);
+            }
+        }
+        if !open {
+            self.quick_open = false;
+        }
+    }
+
+    /// 录屏文件列表。
+    fn recordings_window(&mut self, ctx: &egui::Context) {
+        if !self.show_recordings {
+            return;
+        }
+        let mut open = true;
+        let mut play: Option<(String, String)> = None;
+        let mut refresh = false;
+        egui::Window::new("录屏回放")
+            .open(&mut open)
+            .resizable(false)
+            .default_width(480.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new("数据目录 session/ 下的 .cast 文件")
+                            .size(11.5)
+                            .color(theme::text_dim()),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if toolbar_text(ui, "刷新").clicked() {
+                            refresh = true;
+                        }
+                    });
+                });
+                ui.separator();
+                if self.recordings.is_empty() {
+                    ui.add_space(10.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new("暂无录屏文件")
+                                .size(12.0)
+                                .color(theme::text_dim()),
+                        );
+                    });
+                    ui.add_space(10.0);
+                }
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    for (name, path) in &self.recordings {
+                        let row = egui::Frame::none()
+                            .rounding(egui::Rounding::same(5.0))
+                            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(name.as_str())
+                                            .size(12.0)
+                                            .color(theme::text()),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        egui::RichText::new("播放").size(11.5),
+                                                    )
+                                                    .frame(false),
+                                                )
+                                                .clicked()
+                                            {
+                                                play = Some((name.clone(), path.clone()));
+                                            }
+                                        },
+                                    );
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        if row.hovered() {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        if row.double_clicked() {
+                            play = Some((name.clone(), path.clone()));
+                        }
+                    }
+                });
+            });
+
+        if refresh {
+            self.refresh_recordings();
+        }
+        if let Some((name, path)) = play {
+            match load_cast(&path) {
+                Ok(events) => {
+                    self.playback = Some(Playback::new(name, events));
+                    self.show_recordings = false;
+                }
+                Err(e) => self.status_line = format!("读取录屏失败：{e}"),
+            }
+        }
+        if !open {
+            self.show_recordings = false;
+        }
+    }
+
+    /// 回放窗口：进度条 + 播放/暂停 + 画面。
+    fn playback_window(&mut self, ctx: &egui::Context) {
+        let Some(pb) = self.playback.as_mut() else {
+            return;
+        };
+        let mut open = true;
+        let mut seek: Option<f64> = None;
+        let mut toggle = false;
+        let duration = pb.duration;
+        egui::Window::new(format!("回放 · {}", pb.name))
+            .open(&mut open)
+            .resizable(true)
+            .default_width(720.0)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg_panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+                    .rounding(egui::Rounding::same(theme::radius()))
+                    .inner_margin(egui::Margin::same(14.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let label = if pb.playing { "暂停" } else { "播放" };
+                    if secondary_button(ui, label, 72.0).clicked() {
+                        toggle = true;
+                    }
+                    let mut pos = pb.elapsed;
+                    let resp = ui.add(
+                        egui::Slider::new(&mut pos, 0.0..=duration.max(0.1))
+                            .show_value(false)
+                            .text("进度"),
+                    );
+                    if resp.changed() {
+                        seek = Some(pos);
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("{:.1}s / {:.1}s", pb.elapsed, duration))
+                            .size(11.0)
+                            .color(theme::text_dim()),
+                    );
+                });
+                ui.separator();
+                let text = pb.screen_text();
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(text)
+                            .monospace()
+                            .size(11.5)
+                            .color(theme::text()),
+                    );
+                });
+            });
+
+        if toggle {
+            pb.playing = !pb.playing;
+        }
+        if let Some(pos) = seek {
+            pb.elapsed = pos;
+            pb.rebuild();
+        }
+        if !open {
+            self.playback = None;
+        }
+    }
+
     /// 命令栏的历史 / 快捷弹层（.cmd-pop）。
     fn cmd_popup_window(&mut self, ctx: &egui::Context) {
         if self.cmd_popup == CmdPopup::None {
@@ -2576,6 +2962,20 @@ impl App {
     }
 
     fn terminal_panel(&mut self, ui: &mut egui::Ui) {
+        // 滚轮：上下翻阅 scrollback
+        let wheel = ui.ctx().input(|i| i.raw_scroll_delta.y);
+        if wheel.abs() > 0.1 {
+            if let Some(term) = self.active_mut() {
+                let cur = term.parser.screen().scrollback();
+                let target = if wheel > 0.0 {
+                    cur.saturating_add(3)
+                } else {
+                    cur.saturating_sub(3)
+                };
+                term.parser.set_scrollback(target);
+            }
+        }
+
         let Some(term) = self.active() else {
             // 空状态：居中闪电 + 品牌 + 提示（对齐 webview）
             let rect = ui.available_rect_before_wrap();
@@ -3668,6 +4068,7 @@ impl App {
         let mut do_export = false;
         let mut do_import = false;
         let mut check_update = false;
+        let mut open_recordings = false;
 
         egui::Window::new("设置")
             .open(&mut open)
@@ -3764,6 +4165,9 @@ impl App {
                                         }
                                         if secondary_button(ui, "导入", 72.0).clicked() {
                                             do_import = true;
+                                        }
+                                        if secondary_button(ui, "录屏回放", 92.0).clicked() {
+                                            open_recordings = true;
                                         }
                                     });
                                     ui.add_space(4.0);
@@ -4053,6 +4457,10 @@ impl App {
                 ui.add_space(8.0);
             });
 
+        if open_recordings {
+            self.refresh_recordings();
+            self.show_recordings = true;
+        }
         if check_update {
             self.status_line = format!(
                 "当前 v{}，最新版本请见 GitHub Releases",
@@ -4117,6 +4525,10 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // 跟随系统 / 固定主题：与当前 visuals 不一致时重新应用样式。
         theme::ensure(ctx, self.theme_mode);
+        // 回放推进
+        if let Some(pb) = self.playback.as_mut() {
+            pb.advance(1.0 / 60.0);
+        }
         self.pump_session_events();
         self.pump_send_queue();
         self.pump_ui_msgs();
@@ -4225,6 +4637,9 @@ impl eframe::App for App {
         self.settings_window(ctx);
         self.dir_picker_window(ctx);
         self.cmd_popup_window(ctx);
+        self.quick_connect_window(ctx);
+        self.recordings_window(ctx);
+        self.playback_window(ctx);
         self.handle_input(ctx);
         handle_edge_resize(ctx);
     }
@@ -4636,6 +5051,27 @@ fn selected_text(
     } else {
         Some(text)
     }
+}
+
+/// 读取 asciicast v2 录屏文件，返回 (事件列表, 时长)。
+fn load_cast(path: &str) -> Result<Vec<(f64, String)>, String> {
+    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut events = Vec::new();
+    for line in raw.lines().skip(1) {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let value: serde_json::Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let arr = value.as_array().ok_or("格式错误")?;
+        if arr.len() < 3 {
+            continue;
+        }
+        let t = arr[0].as_f64().unwrap_or(0.0);
+        let data = arr[2].as_str().unwrap_or("").to_string();
+        events.push((t, data));
+    }
+    Ok(events)
 }
 
 /// 本地时间（HH:MM:SS）。用系统时间 + 本地时区偏移近似换算。
