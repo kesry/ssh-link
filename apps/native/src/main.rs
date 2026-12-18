@@ -2424,46 +2424,48 @@ impl App {
                     });
                     ui.add_space(10.0);
                 }
-                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                    for (name, path) in &self.recordings {
-                        let row = egui::Frame::none()
-                            .rounding(egui::Rounding::same(5.0))
-                            .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(name.as_str())
-                                            .size(12.0)
-                                            .color(theme::text()),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if ui
-                                                .add(
-                                                    egui::Button::new(
-                                                        egui::RichText::new("播放").size(11.5),
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for (name, path) in &self.recordings {
+                            let row = egui::Frame::none()
+                                .rounding(egui::Rounding::same(5.0))
+                                .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(name.as_str())
+                                                .size(12.0)
+                                                .color(theme::text()),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            egui::RichText::new("播放").size(11.5),
+                                                        )
+                                                        .frame(false),
                                                     )
-                                                    .frame(false),
-                                                )
-                                                .clicked()
-                                            {
-                                                play = Some((name.clone(), path.clone()));
-                                            }
-                                        },
-                                    );
-                                });
-                            })
-                            .response
-                            .interact(egui::Sense::click());
-                        if row.hovered() {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                                    .clicked()
+                                                {
+                                                    play = Some((name.clone(), path.clone()));
+                                                }
+                                            },
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if row.hovered() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if row.double_clicked() {
+                                play = Some((name.clone(), path.clone()));
+                            }
                         }
-                        if row.double_clicked() {
-                            play = Some((name.clone(), path.clone()));
-                        }
-                    }
-                });
+                    });
             });
 
         if refresh {
@@ -2526,14 +2528,16 @@ impl App {
                 });
                 ui.separator();
                 let text = pb.screen_text();
-                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new(text)
-                            .monospace()
-                            .size(11.5)
-                            .color(theme::text()),
-                    );
-                });
+                egui::ScrollArea::vertical()
+                    .max_height(420.0)
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(text)
+                                .monospace()
+                                .size(11.5)
+                                .color(theme::text()),
+                        );
+                    });
             });
 
         if toggle {
