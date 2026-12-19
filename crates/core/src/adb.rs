@@ -540,6 +540,26 @@ async fn shell_supports_tty(serial: &str) -> bool {
     }
 }
 
+/// PTY 模式下把落单的 `\r`（回车）补成 `\r\n`。
+///
+/// `adb shell -t` 分配的是设备 PTY，终端驱动在部分机型/组合下不会把 CR 翻成 LF，
+/// 于是按一次回车命令不提交、按第二次才生效。补一个 LF 就能一次提交。
+fn normalize_enter(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 8);
+    let mut i = 0;
+    while i < data.len() {
+        let byte = data[i];
+        if byte == b'\r' && data.get(i + 1) != Some(&b'\n') {
+            out.push(b'\r');
+            out.push(b'\n');
+        } else {
+            out.push(byte);
+        }
+        i += 1;
+    }
+    out
+}
+
 /// Drive an `adb shell` session until the shell exits.
 pub async fn run_adb_session(
     host: HostConfig,
@@ -748,12 +768,18 @@ pub async fn run_adb_session(
     // stdin writer thread
     let write_stop = stop.clone();
     let mut stdin = child.stdin.take();
+    let tty_write = use_tty;
     let writer = std::thread::spawn(move || {
         while !write_stop.load(Ordering::Relaxed) {
             match stdin_rx.blocking_recv() {
                 Some(data) => {
+                    let bytes = if tty_write {
+                        normalize_enter(&data)
+                    } else {
+                        data
+                    };
                     let Some(si) = stdin.as_mut() else { break };
-                    if si.write_all(&data).is_err() {
+                    if si.write_all(&bytes).is_err() {
                         break;
                     }
                     let _ = si.flush();
