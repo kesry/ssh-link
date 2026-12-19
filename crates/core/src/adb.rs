@@ -560,7 +560,7 @@ pub async fn run_adb_session(
                 }
             }
             if !guard_flag.load(Ordering::Relaxed) {
-                adb_log("连接看门狗：20 秒仍未连上，判定超时");
+                adb_log_error("连接看门狗：20 秒仍未连上，判定超时");
                 let _ = guard_events.send(SessionEvent::Status {
                     id: guard_id,
                     status: SessionStatus::Error,
@@ -635,7 +635,7 @@ pub async fn run_adb_session(
             c
         }
         Err(e) => {
-            adb_log(format!("spawn 失败：{e}"));
+            adb_log_error(format!("spawn 失败：{e}"));
             let _ = events.send(SessionEvent::Status {
                 id: session_id.clone(),
                 status: SessionStatus::Error,
@@ -662,7 +662,7 @@ pub async fn run_adb_session(
             let _ = err.read_to_string(&mut buf);
             detail = buf.trim().to_string();
         }
-        adb_log(format!("adb shell 提前退出：{status}；stderr={detail}"));
+        adb_log_error(format!("adb shell 提前退出：{status}；stderr={detail}"));
         let message = if detail.is_empty() {
             format!(
                 "adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试。诊断日志：{}",
