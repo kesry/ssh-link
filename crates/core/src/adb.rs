@@ -517,10 +517,7 @@ pub async fn run_adb_session(
                 let _ = guard_events.send(SessionEvent::Status {
                     id: guard_id,
                     status: SessionStatus::Error,
-                    message: format!(
-                        "连接超时（20 秒）。诊断日志：{}",
-                        log_path().display()
-                    ),
+                    message: format!("连接超时（20 秒）。诊断日志：{}", log_path().display()),
                 });
             }
         });
@@ -528,9 +525,7 @@ pub async fn run_adb_session(
 
     adb_log(format!(
         "=== 新的 ADB 会话：name={:?} serial={:?} kind={:?}",
-        host.name,
-        host.adb_serial,
-        host.kind
+        host.name, host.adb_serial, host.kind
     ));
     let serial = serial_of(&host);
     if serial.is_empty() {
@@ -609,7 +604,10 @@ pub async fn run_adb_session(
     // 给 adb 一点时间：设备离线、未授权、端口被占用时它会立刻退出并打印原因，
     // 这里提前捕获，避免界面一直停在「正在连接」。
     tokio::time::sleep(Duration::from_millis(700)).await;
-    adb_log(format!("700ms 后 try_wait = {:?}", child.try_wait().map(|o| o.map(|s| s.to_string()))));
+    adb_log(format!(
+        "700ms 后 try_wait = {:?}",
+        child.try_wait().map(|o| o.map(|s| s.to_string()))
+    ));
     if let Ok(Some(status)) = child.try_wait() {
         let mut detail = String::new();
         if let Some(mut err) = child.stderr.take() {
