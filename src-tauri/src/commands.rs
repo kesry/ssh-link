@@ -74,7 +74,12 @@ pub fn save_settings(
     store: State<'_, Store>,
     settings: SettingsView,
 ) -> Result<SettingsView, String> {
-    store.save_settings(settings).map_err(|e| e.to_string())
+    let log_enabled = settings.log_enabled;
+    let log_level = settings.log_level.clone();
+    let saved = store.save_settings(settings).map_err(|e| e.to_string())?;
+    // 日志开关/等级即时生效
+    ssh_link_core::adb::set_log_config(log_enabled, &log_level);
+    Ok(saved)
 }
 
 #[tauri::command]

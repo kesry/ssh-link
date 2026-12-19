@@ -38,6 +38,26 @@ pub fn set_log_dir(dir: impl Into<std::path::PathBuf>) {
     let _ = LOG_DIR.set(dir.into());
 }
 
+/// 日志开关与等级（由设置在保存时同步过来）。
+static LOG_ENABLED: AtomicBool = AtomicBool::new(true);
+static LOG_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+/// 日志等级：0=off，1=error，2=info，3=debug。
+pub fn set_log_config(enabled: bool, level: &str) {
+    LOG_ENABLED.store(enabled, Ordering::Relaxed);
+    let value = match level.trim().to_ascii_lowercase().as_str() {
+        "off" => 0,
+        "error" => 1,
+        "debug" => 3,
+        _ => 2,
+    };
+    LOG_LEVEL.store(value, Ordering::Relaxed);
+}
+
+fn log_allowed(level: u8) -> bool {
+    LOG_ENABLED.load(Ordering::Relaxed) && LOG_LEVEL.load(Ordering::Relaxed) >= level
+}
+
 /// 日志文件完整路径（供界面提示用户去取）。
 pub fn log_path() -> std::path::PathBuf {
     LOG_DIR
@@ -49,12 +69,39 @@ pub fn log_path() -> std::path::PathBuf {
 
 /// 追加一行 ADB 日志：同时写 stderr 与数据目录下的 adb.log。
 pub(crate) fn adb_log(message: impl AsRef<str>) {
+    if !log_allowed(2) {
+        return;
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let line = format!("[{now}] {}\n", message.as_ref());
     eprintln!("[adb] {}", message.as_ref());
+    let path = log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+/// 只在高等级（error 及以上）记录的错误日志。
+pub(crate) fn adb_log_error(message: impl AsRef<str>) {
+    if !log_allowed(1) {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let line = format!("[{now}] [error] {}\n", message.as_ref());
+    eprintln!("[adb][error] {}", message.as_ref());
     let path = log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

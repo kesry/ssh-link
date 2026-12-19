@@ -177,6 +177,10 @@ export interface Settings {
   mcpPort: number;
   mcpAuthorizedUntil: number;
   aiGuard: boolean;
+  /** 是否写入诊断日志（数据目录下 adb.log）。 */
+  logEnabled: boolean;
+  /** 日志等级：off / error / info / debug。 */
+  logLevel: string;
 }
 
 /** MCP server state reported by the backend. */

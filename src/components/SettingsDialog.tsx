@@ -256,6 +256,33 @@ export function SettingsDialog() {
                   </small>
                 </div>
                 <div className="settings-note">未设置数据保存位置时，不允许创建连接。</div>
+
+                <div className="field">
+                  <span>诊断日志</span>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={form.logEnabled}
+                      onChange={(e) => set("logEnabled", e.target.checked)}
+                    />
+                    写入诊断日志（数据目录下 adb.log）
+                  </label>
+                  <div className="segmented">
+                    {(["off", "error", "info", "debug"] as const).map((lv) => (
+                      <button
+                        key={lv}
+                        className={form.logLevel === lv ? "active" : ""}
+                        disabled={!form.logEnabled}
+                        onClick={() => set("logLevel", lv)}
+                      >
+                        {lv === "off" ? "关闭" : lv === "error" ? "仅错误" : lv === "info" ? "常规" : "详细"}
+                      </button>
+                    ))}
+                  </div>
+                  <small className="field-hint">
+                    ADB 连不上时可打开「详细」，然后把数据目录下的 adb.log 发给我定位。
+                  </small>
+                </div>
               </>
             )}
 

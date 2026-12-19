@@ -3638,3 +3638,19 @@ body.resizing .splitter::after {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* 设置：诊断日志开关行 */
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.checkbox-row input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}

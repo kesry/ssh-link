@@ -49,6 +49,12 @@ pub struct Settings {
     /// Run dangerous-command detection for AI/MCP driven commands.
     #[serde(default = "default_ai_guard")]
     pub ai_guard: bool,
+    /// 是否写入诊断日志（数据目录下的 adb.log）。
+    #[serde(default = "default_true")]
+    pub log_enabled: bool,
+    /// 日志等级：off / error / info / debug。
+    #[serde(default = "default_log_level")]
+    pub log_level: String,
 }
 
 /// Settings exposed to the UI (the encryption key is never sent to the frontend).
@@ -82,6 +88,12 @@ pub struct SettingsView {
     pub mcp_token_hash: String,
     #[serde(default = "default_ai_guard")]
     pub ai_guard: bool,
+    /// 是否写入诊断日志。
+    #[serde(default = "default_true")]
+    pub log_enabled: bool,
+    /// 日志等级：off / error / info / debug。
+    #[serde(default = "default_log_level")]
+    pub log_level: String,
 }
 
 impl Default for Settings {
@@ -102,6 +114,8 @@ impl Default for Settings {
             mcp_authorized_until: 0,
             mcp_token_hash: String::new(),
             ai_guard: default_ai_guard(),
+            log_enabled: default_true(),
+            log_level: default_log_level(),
         }
     }
 }
@@ -121,6 +135,8 @@ impl Default for SettingsView {
             mcp_authorized_until: 0,
             mcp_token_hash: String::new(),
             ai_guard: default_ai_guard(),
+            log_enabled: default_true(),
+            log_level: default_log_level(),
         }
     }
 }
@@ -155,6 +171,8 @@ impl Settings {
             mcp_authorized_until: self.mcp_authorized_until,
             mcp_token_hash: self.mcp_token_hash.clone(),
             ai_guard: self.ai_guard,
+            log_enabled: self.log_enabled,
+            log_level: self.log_level.clone(),
         }
     }
 
@@ -171,6 +189,8 @@ impl Settings {
         self.mcp_authorized_until = view.mcp_authorized_until;
         self.mcp_token_hash = view.mcp_token_hash.clone();
         self.ai_guard = view.ai_guard;
+        self.log_enabled = view.log_enabled;
+        self.log_level = view.log_level.clone();
     }
 }
 
@@ -204,4 +224,12 @@ fn default_mcp_port() -> u16 {
 
 fn default_ai_guard() -> bool {
     true
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_log_level() -> String {
+    "info".to_string()
 }

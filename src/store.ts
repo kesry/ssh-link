@@ -365,6 +365,8 @@ export const useStore = create<AppState>()((set, get) => ({
     mcpPort: 8642,
     mcpAuthorizedUntil: 0,
     aiGuard: true,
+    logEnabled: true,
+    logLevel: "info",
   },
   settingsOpen: false,
   settingsTab: "storage",

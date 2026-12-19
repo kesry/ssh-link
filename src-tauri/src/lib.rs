@@ -40,6 +40,11 @@ pub fn run() {
             let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
             let manager = SessionManager::new(events_tx);
 
+            // 诊断日志：目录 + 开关/等级（设置里可改，保存时即时生效）。
+            {
+                let view = store.settings_view();
+                ssh_link_core::adb::set_log_config(view.log_enabled, &view.log_level);
+            }
             // ADB 诊断日志写到数据目录（adb.log），便于排查连接问题。
             if let Some(dir) = store.data_dir() {
                 ssh_link_core::adb::set_log_dir(dir);
