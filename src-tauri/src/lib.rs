@@ -40,6 +40,13 @@ pub fn run() {
             let (events_tx, mut events_rx) = mpsc::unbounded_channel::<SessionEvent>();
             let manager = SessionManager::new(events_tx);
 
+            // ADB 诊断日志写到数据目录（adb.log），便于排查连接问题。
+            if let Some(dir) = store.data_dir() {
+                ssh_link_core::adb::set_log_dir(dir);
+            } else {
+                ssh_link_core::adb::set_log_dir(app.path().app_config_dir().unwrap_or_default());
+            }
+
             app.manage(store);
             app.manage(manager);
             app.manage(mcp::McpServer::default());

@@ -30,6 +30,44 @@ pub struct AdbDevice {
     pub model: String,
 }
 
+/// ADB 日志目录（由外壳在启动时设置为数据目录）。
+static LOG_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// 设置 ADB 日志目录（通常是数据目录），之后所有 adb 相关步骤都会写 adb.log。
+pub fn set_log_dir(dir: impl Into<std::path::PathBuf>) {
+    let _ = LOG_DIR.set(dir.into());
+}
+
+/// 日志文件完整路径（供界面提示用户去取）。
+pub fn log_path() -> std::path::PathBuf {
+    LOG_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("adb.log")
+}
+
+/// 追加一行 ADB 日志：同时写 stderr 与数据目录下的 adb.log。
+pub(crate) fn adb_log(message: impl AsRef<str>) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let line = format!("[{now}] {}\n", message.as_ref());
+    eprintln!("[adb] {}", message.as_ref());
+    let path = log_path();
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 /// 缓存解析到的 adb 可执行文件路径。
 static ADB_BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -462,6 +500,38 @@ pub async fn run_adb_session(
     session_id: String,
     events: mpsc::UnboundedSender<SessionEvent>,
 ) {
+    let connected = Arc::new(AtomicBool::new(false));
+    {
+        let guard_events = events.clone();
+        let guard_id = session_id.clone();
+        let guard_flag = connected.clone();
+        tokio::spawn(async move {
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if guard_flag.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
+            if !guard_flag.load(Ordering::Relaxed) {
+                adb_log("连接看门狗：20 秒仍未连上，判定超时");
+                let _ = guard_events.send(SessionEvent::Status {
+                    id: guard_id,
+                    status: SessionStatus::Error,
+                    message: format!(
+                        "连接超时（20 秒）。诊断日志：{}",
+                        log_path().display()
+                    ),
+                });
+            }
+        });
+    }
+
+    adb_log(format!(
+        "=== 新的 ADB 会话：name={:?} serial={:?} kind={:?}",
+        host.name,
+        host.adb_serial,
+        host.kind
+    ));
     let serial = serial_of(&host);
     if serial.is_empty() {
         let _ = events.send(SessionEvent::Status {
@@ -481,7 +551,9 @@ pub async fn run_adb_session(
 
     // 等待设备就绪/授权；失败也继续尝试直接开 shell（很多设备 get-state 异常
     // 但 shell 是可用的），真正的失败由下面的早退检测兜底。
+    adb_log("开始等待设备授权/就绪");
     if let Err(message) = wait_authorized(&serial, &session_id, &events).await {
+        adb_log(format!("等待结束但有错误：{message}"));
         let _ = events.send(SessionEvent::Status {
             id: session_id.clone(),
             status: SessionStatus::Connecting,
@@ -491,7 +563,9 @@ pub async fn run_adb_session(
 
     // 先探测是否需要 -t：支持就分配 PTY（有回显、有提示符），
     // 不支持则退回普通管道模式，避免「连上但终端空白」。
+    adb_log("开始探测 -t 支持情况");
     let use_tty = shell_supports_tty(&serial).await;
+    adb_log(format!("-t 探测结果：{use_tty}"));
     let _ = events.send(SessionEvent::Status {
         id: session_id.clone(),
         status: SessionStatus::Connecting,
@@ -511,10 +585,15 @@ pub async fn run_adb_session(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    adb_log(format!("准备执行：{:?} {:?}", resolve_adb(), args));
 
     let mut child = match cmd.spawn() {
-        Ok(c) => c,
+        Ok(c) => {
+            adb_log(format!("spawn 成功，pid={}", c.id()));
+            c
+        }
         Err(e) => {
+            adb_log(format!("spawn 失败：{e}"));
             let _ = events.send(SessionEvent::Status {
                 id: session_id.clone(),
                 status: SessionStatus::Error,
@@ -530,6 +609,7 @@ pub async fn run_adb_session(
     // 给 adb 一点时间：设备离线、未授权、端口被占用时它会立刻退出并打印原因，
     // 这里提前捕获，避免界面一直停在「正在连接」。
     tokio::time::sleep(Duration::from_millis(700)).await;
+    adb_log(format!("700ms 后 try_wait = {:?}", child.try_wait().map(|o| o.map(|s| s.to_string()))));
     if let Ok(Some(status)) = child.try_wait() {
         let mut detail = String::new();
         if let Some(mut err) = child.stderr.take() {
@@ -537,10 +617,17 @@ pub async fn run_adb_session(
             let _ = err.read_to_string(&mut buf);
             detail = buf.trim().to_string();
         }
+        adb_log(format!("adb shell 提前退出：{status}；stderr={detail}"));
         let message = if detail.is_empty() {
-            format!("adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试")
+            format!(
+                "adb shell 已退出（{status}）：请确认设备在线且已授权 USB 调试。诊断日志：{}",
+                log_path().display()
+            )
         } else {
-            format!("adb shell 启动失败：{detail}")
+            format!(
+                "adb shell 启动失败：{detail}。诊断日志：{}",
+                log_path().display()
+            )
         };
         let _ = events.send(SessionEvent::Status {
             id: session_id.clone(),
@@ -550,6 +637,8 @@ pub async fn run_adb_session(
         return;
     }
 
+    connected.store(true, Ordering::Relaxed);
+    adb_log("标记为已连接（尚未收到设备输出）");
     let _ = events.send(SessionEvent::Status {
         id: session_id.clone(),
         status: SessionStatus::Connected,
@@ -557,6 +646,38 @@ pub async fn run_adb_session(
     });
 
     let stop = Arc::new(AtomicBool::new(false));
+    let got_output = Arc::new(AtomicBool::new(false));
+
+    // 看门狗：若 6 秒内一条设备输出都没收到，把状态提示换成更明确的信息，
+    // 避免界面「已连接但空白」让人以为卡死。
+    {
+        let probe_events = events.clone();
+        let probe_id = session_id.clone();
+        let probe_stop = stop.clone();
+        let probe_output = got_output.clone();
+        tokio::spawn(async move {
+            for _ in 0..6 {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if probe_stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                if probe_output.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
+            if !probe_output.load(Ordering::Relaxed) {
+                adb_log("看门狗：6 秒内未收到设备输出");
+                let _ = probe_events.send(SessionEvent::Status {
+                    id: probe_id,
+                    status: SessionStatus::Connected,
+                    message: format!(
+                        "已连接，但 6 秒内设备没有输出（可按回车试试）。诊断日志：{}",
+                        log_path().display()
+                    ),
+                });
+            }
+        });
+    }
 
     // stdout / stderr → session events
     let mut readers = Vec::new();
@@ -566,6 +687,7 @@ pub async fn run_adb_session(
             session_id.clone(),
             events.clone(),
             stop.clone(),
+            got_output.clone(),
         ));
     }
     if let Some(stderr) = child.stderr.take() {
@@ -574,6 +696,7 @@ pub async fn run_adb_session(
             session_id.clone(),
             events.clone(),
             stop.clone(),
+            got_output.clone(),
         ));
     }
 
@@ -600,6 +723,7 @@ pub async fn run_adb_session(
     let exit_id = session_id.clone();
     let waiter = std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code()).map(|c| c as u32);
+        adb_log(format!("adb shell 进程退出，code={code:?}"));
         let _ = exit_events.send(SessionEvent::Exit { id: exit_id, code });
     });
 
@@ -616,13 +740,23 @@ fn spawn_reader<R: Read + Send + 'static>(
     session_id: String,
     events: mpsc::UnboundedSender<SessionEvent>,
     stop: Arc<AtomicBool>,
+    got_output: Arc<AtomicBool>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
+        let mut first = true;
         while !stop.load(Ordering::Relaxed) {
             match reader.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) => {
+                    adb_log("设备输出流结束（EOF）");
+                    break;
+                }
                 Ok(n) => {
+                    got_output.store(true, Ordering::Relaxed);
+                    if first {
+                        first = false;
+                        adb_log(format!("收到首批设备输出（{n} 字节）"));
+                    }
                     let _ = events.send(SessionEvent::Data {
                         id: session_id.clone(),
                         data: buf[..n].to_vec(),
