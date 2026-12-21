@@ -3654,3 +3654,20 @@ body.resizing .splitter::after {
   height: 14px;
   accent-color: var(--accent);
 }
+
+/* ---------- 右键菜单子菜单 ---------- */
+.ctx-has-sub {
+  position: relative;
+}
+.ctx-submenu {
+  position: absolute;
+  left: calc(100% - 2px);
+  top: -5px;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  z-index: 320;
+}

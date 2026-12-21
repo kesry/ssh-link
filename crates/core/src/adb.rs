@@ -301,6 +301,55 @@ fn parse_devices(text: &str) -> Vec<AdbDevice> {
     devices
 }
 
+/// 重启设备。
+///
+/// `mode` 为空 = 普通重启（`adb reboot`）；否则追加参数：
+/// `recovery` → 重启到 Recovery，`bootloader` → 重启到 Bootloader。
+/// 带 8 秒超时，避免设备离线时把调用线程挂死。
+pub fn reboot_device(serial: &str, mode: &str) -> Result<(), String> {
+    let serial = serial.trim().to_string();
+    if serial.is_empty() {
+        return Err("未选择 ADB 设备".to_string());
+    }
+    let mode = mode.trim().to_string();
+    adb_log(format!("重启设备：serial={serial} mode={mode:?}"));
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut cmd = adb_command();
+        cmd.args(["-s", &serial, "reboot"]);
+        if !mode.is_empty() {
+            cmd.arg(&mode);
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let result = match cmd.output() {
+            Ok(out) if out.status.success() => Ok(()),
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let msg = if err.is_empty() {
+                    format!("adb reboot 退出码 {:?}", out.status.code())
+                } else {
+                    err
+                };
+                adb_log_error(format!("重启失败：{msg}"));
+                Err(msg)
+            }
+            Err(e) => {
+                adb_log_error(format!("执行 adb reboot 失败：{e}"));
+                Err(format!("执行 adb reboot 失败：{e}"))
+            }
+        };
+        let _ = tx.send(result);
+    });
+
+    match rx.recv_timeout(Duration::from_secs(8)) {
+        Ok(result) => result,
+        Err(_) => Err("adb reboot 超时（8 秒），请确认设备在线".to_string()),
+    }
+}
+
 /// Current device list, queried through the adb server socket (no process spawn).
 pub fn list_devices() -> Vec<AdbDevice> {
     if let Ok(text) = host_request("host:devices-l") {

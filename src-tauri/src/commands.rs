@@ -495,6 +495,12 @@ pub fn mcp_stop(
 
 // --- ADB -------------------------------------------------------------------
 
+/// 重启 ADB 设备：mode 为空 / recovery / bootloader。
+#[tauri::command]
+pub fn adb_reboot(serial: String, mode: Option<String>) -> Result<(), String> {
+    ssh_link_core::adb::reboot_device(&serial, mode.as_deref().unwrap_or(""))
+}
+
 /// Devices currently reported by the local adb server.
 #[tauri::command]
 pub fn list_adb_devices() -> Vec<ssh_link_core::AdbDevice> {

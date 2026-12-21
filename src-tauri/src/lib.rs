@@ -166,6 +166,7 @@ pub fn run() {
             commands::session_metrics,
             commands::list_serial_ports,
             commands::list_adb_devices,
+            commands::adb_reboot,
             commands::app_version,
             commands::save_recording,
             commands::list_recordings,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "../store";
 import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
+import { api } from "../api";
 import type { HostConfig } from "../types";
 import { Icon } from "./Icon";
 import { useExclusiveMenu } from "../useExclusiveMenu";
@@ -39,6 +40,8 @@ export function HostsPanel() {
     openSettings,
   } = useStore();
   const [menu, setMenu] = useState<MenuState | null>(null);
+  /** 右键菜单里「重启」子菜单是否展开。 */
+  const [rebootSubOpen, setRebootSubOpen] = useState(false);
   const [panelMenu, setPanelMenu] = useState<{ x: number; y: number } | null>(null);
   const [hostMenuOpen, setHostMenuOpen] = useExclusiveMenu("hosts-host");
   const [panelMenuOpen, setPanelMenuOpen] = useExclusiveMenu("hosts-panel");
@@ -117,6 +120,40 @@ export function HostsPanel() {
 
   /** Auto-detected devices are ephemeral: no drag, no edit, no delete. */
   const isDetected = (h: HostConfig) => h.id.startsWith("detected-");
+
+  /** ADB 设备重启（reboot / recovery / bootloader）。 */
+  const adbReboot = (host: HostConfig, mode: "" | "recovery" | "bootloader") => {
+    const serial = host.adbSerial || host.serialPort || "";
+    if (!serial) {
+      void themedAlert("重启设备", "该主机没有 ADB 序列号，无法执行重启。");
+      return;
+    }
+    const label =
+      mode === "recovery"
+        ? "重启到 Recovery"
+        : mode === "bootloader"
+          ? "重启到 Bootloader"
+          : "重启";
+    const { showBusy, hideBusy } = useStore.getState();
+    showBusy(label, "正在向「" + host.name + "」发送重启指令…");
+    void api
+      .adbReboot(serial, mode || undefined)
+      .then(() => {
+        hideBusy();
+        void themedAlert(
+          label,
+          "已向「" + host.name + "」发送" + label + "指令。\n\n设备会断开连接，等待其启动完成后再连接。",
+        );
+      })
+      .catch((e) => {
+        hideBusy();
+        void themedAlert(
+          label,
+          "对「" + host.name + "」执行" + label + "失败\n\n" + (e instanceof Error ? e.message : String(e)),
+        );
+      });
+  };
+
 
   const canConnect = !!settings.dataDir;
 
@@ -386,6 +423,35 @@ export function HostsPanel() {
                 删除
               </div>
             </>
+          )}
+          {menu.host.kind === "adb" && (
+            <div
+              className="ctx-item ctx-has-sub"
+              onMouseEnter={() => setRebootSubOpen(true)}
+              onMouseLeave={() => setRebootSubOpen(false)}
+            >
+              重启
+              <span className="ctx-key">▸</span>
+              {rebootSubOpen && (
+                <div className="ctx-submenu">
+                  <div className="ctx-item" onMouseDown={pick(() => adbReboot(menu.host, ""))}>
+                    重启
+                  </div>
+                  <div
+                    className="ctx-item"
+                    onMouseDown={pick(() => adbReboot(menu.host, "recovery"))}
+                  >
+                    重启到 Recovery
+                  </div>
+                  <div
+                    className="ctx-item"
+                    onMouseDown={pick(() => adbReboot(menu.host, "bootloader"))}
+                  >
+                    重启到 Bootloader
+                  </div>
+                </div>
+              )}
+            </div>
           )}
           <div className="ctx-sep" />
           <div

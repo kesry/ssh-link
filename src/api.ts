@@ -61,6 +61,9 @@ export const api = {
   listRecordings: () => invoke<RecordingInfo[]>("list_recordings"),
   readRecording: (path: string) => invoke<string>("read_recording", { path }),
   listAdbDevices: () => invoke<AdbDevice[]>("list_adb_devices"),
+  /** 重启 ADB 设备：mode 为空 = 普通重启，或 recovery / bootloader。 */
+  adbReboot: (serial: string, mode?: string) =>
+    invoke<void>("adb_reboot", { serial, mode: mode ?? null }),
 
   deleteRecording: (path: string) => invoke<void>("delete_recording", { path }),
 
