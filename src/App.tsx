@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   api,
   onAdbDevices,
@@ -79,6 +79,37 @@ export default function App() {
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Auto-lock: after a period without user activity, forget the master key and
+  // show the lock screen. Only meaningful while a master password is set.
+  const locked = useStore((s) => s.lock !== null);
+  const autoLockMinutes = settings.autoLockMinutes;
+  const hasMasterPassword = useStore((s) => s.hasMasterPassword);
+  const lockHosts = useStore((s) => s.lockHosts);
+  const lastActivityRef = useRef(Date.now());
+  useEffect(() => {
+    if (!hasMasterPassword || locked || !autoLockMinutes) return;
+    lastActivityRef.current = Date.now();
+    const touch = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events = ["mousemove", "mousedown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((name) => window.addEventListener(name, touch, { passive: true }));
+    const timer = window.setInterval(() => {
+      // A hidden window is not "in use"; do not lock while it is minimised.
+      if (document.visibilityState !== "visible") {
+        lastActivityRef.current = Date.now();
+        return;
+      }
+      if (Date.now() - lastActivityRef.current >= autoLockMinutes * 60_000) {
+        void lockHosts();
+      }
+    }, 5000);
+    return () => {
+      events.forEach((name) => window.removeEventListener(name, touch));
+      window.clearInterval(timer);
+    };
+  }, [hasMasterPassword, locked, autoLockMinutes, lockHosts]);
 
   // Scan once at startup; after that the backend USB watcher pushes a
   // `usb:changed` event on hot-plug, so a 4s polling loop (and the store

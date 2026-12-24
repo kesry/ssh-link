@@ -186,6 +186,8 @@ export interface Settings {
   logEnabled: boolean;
   /** 日志等级：off / error / info / debug。 */
   logLevel: string;
+  /** 空闲多少分钟后重新锁上主密码，0 表示关闭。 */
+  autoLockMinutes: number;
 }
 
 /** AI screening model settings (the API key is stored encrypted on disk). */

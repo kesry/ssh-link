@@ -83,6 +83,28 @@ interface MenuState {
   y: number;
 }
 
+/**
+ * Best-effort reconstruction of the command line from the terminal buffer.
+ *
+ * Used only when arrow keys / tab completion made the keystroke-level tracker
+ * lose track of the line: the shell echoes what is typed, so the current buffer
+ * line still holds the command. The prompt is stripped and only lines that look
+ * like a shell prompt are considered (so a TUI screen never produces a false
+ * positive).
+ */
+function commandFromBuffer(term: Terminal): string {
+  const buf = term.buffer.active;
+  const line = buf.getLine(buf.baseY + buf.cursorY);
+  if (!line) return "";
+  const text = line.translateToString(true).slice(0, buf.cursorX);
+  const marker = /(?:^|\s)(?:[$#%❯>])\s+/g;
+  let start = -1;
+  for (const m of text.matchAll(marker)) start = (m.index ?? 0) + m[0].length;
+  if (start < 0) return "";
+  const cmd = text.slice(start).trim();
+  return cmd.length <= 200 ? cmd : "";
+}
+
 export function TerminalView({ session }: { session: SessionInfo }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionId = session.id;
@@ -308,7 +330,9 @@ export function TerminalView({ session }: { session: SessionInfo }) {
 
       // Track the current line so Enter can be screened before it is sent.
       if (data === "\r") {
-        const cmd = lineReliableRef.current ? lineRef.current : "";
+        // After arrow keys / completion the keystroke tracker is out of sync;
+        // fall back to what the shell echoed into the current buffer line.
+        const cmd = lineReliableRef.current ? lineRef.current : commandFromBuffer(term);
         lineRef.current = "";
         lineReliableRef.current = true;
         const risk = analyzeCommandSync(cmd);

@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { useStore } from "../store";
+import { cachedLocalData, ensureLocalData, updateLocalData } from "../localData";
 import { themedAlert, themedConfirm } from "../dialog";
 import { Icon } from "./Icon";
 import { guardCommands } from "../danger";
 
 const LINE_HEIGHT = 20;
-const STORAGE_KEY = "ssh-link-send-pages";
-
 interface SendPage {
   id: string;
   name: string;
@@ -25,18 +24,6 @@ function newPage(name: string, content = ""): SendPage {
   return { id: crypto.randomUUID(), name, content };
 }
 
-function loadPersisted(): PersistedSendState | null {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as PersistedSendState;
-    if (!Array.isArray(v.pages) || v.pages.length === 0) return null;
-    return v;
-  } catch {
-    return null;
-  }
-}
-
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.replace(/[^0-9a-fA-F]/g, "");
   const bytes = new Uint8Array(Math.floor(clean.length / 2));
@@ -51,14 +38,17 @@ type DotState = 0 | 1 | 2;
 
 export function SendPanel() {
   const activeId = useStore((s) => s.activeId);
-  const [pages, setPages] = useState<SendPage[]>(() => {
-    const p = loadPersisted();
-    return p?.pages ?? [newPage("第 1 页")];
-  });
-  const [activeIndex, setActiveIndex] = useState(() => loadPersisted()?.activeIndex ?? 0);
-  const [mode, setMode] = useState<"text" | "hex">(() => loadPersisted()?.mode ?? "text");
-  const [intervalSec, setIntervalSec] = useState(() => loadPersisted()?.intervalSec ?? 1);
+  const initial = cachedLocalData()?.send ?? null;
+  const [pages, setPages] = useState<SendPage[]>(
+    () => initial?.pages ?? [newPage("第 1 页")],
+  );
+  const [activeIndex, setActiveIndex] = useState(() => initial?.activeIndex ?? 0);
+  const [mode, setMode] = useState<"text" | "hex">(() => initial?.mode ?? "text");
+  const [intervalSec, setIntervalSec] = useState(() => initial?.intervalSec ?? 1);
   const sendPagesVersion = useStore((st) => st.sendPagesVersion);
+  const localDataVersion = useStore((st) => st.localDataVersion);
+  /** Only write back after the stored data has been read (or the lock cleared it). */
+  const hydratedRef = useRef(false);
   const [autoMode, setAutoMode] = useState(false);
   const [running, setRunning] = useState(false);
   const [dots, setDots] = useState<DotState[]>([]);
@@ -73,19 +63,46 @@ export function SendPanel() {
   const safeIndex = Math.min(activeIndex, pages.length - 1);
   const payload = pages[safeIndex]?.content ?? "";
 
+  // Load the encrypted copy on mount and whenever it is (re)loaded or cleared.
+  useEffect(() => {
+    let disposed = false;
+    void ensureLocalData()
+      .catch(() => null)
+      .then((data) => {
+        if (disposed) return;
+        const send = data?.send ?? null;
+        hydratedRef.current = true;
+        if (!send) {
+          setPages([newPage("第 1 页")]);
+          setActiveIndex(0);
+          setMode("text");
+          setIntervalSec(1);
+          return;
+        }
+        setPages(send.pages);
+        setActiveIndex(Math.min(send.activeIndex, send.pages.length - 1));
+        setMode(send.mode);
+        setIntervalSec(send.intervalSec);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [localDataVersion]);
+
   // A page may be appended from elsewhere (e.g. multi-line paste); reload it.
   useEffect(() => {
     if (sendPagesVersion === 0) return;
-    const p = loadPersisted();
-    if (!p) return;
-    setPages(p.pages);
-    setActiveIndex(Math.max(0, p.pages.length - 1));
+    const data = cachedLocalData()?.send;
+    if (!data) return;
+    setPages(data.pages);
+    setActiveIndex(Math.max(0, data.pages.length - 1));
   }, [sendPagesVersion]);
 
-  // Persist pages / active tab / mode / interval.
+  // Persist pages / active tab / mode / interval (encrypted, via the backend).
   useEffect(() => {
+    if (!hydratedRef.current) return;
     const v: PersistedSendState = { pages, activeIndex: safeIndex, mode, intervalSec };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(v));
+    updateLocalData({ send: v });
   }, [pages, safeIndex, mode, intervalSec]);
 
   const lines = useMemo(

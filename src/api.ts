@@ -95,6 +95,10 @@ export const api = {
   /** Forget the unlocked key: the master password is needed again. */
   lockHosts: () => invoke<void>("lock_hosts"),
 
+  /** Encrypted local UI data (history, snippets, send pages); null if none. */
+  getLocalData: () => invoke<string | null>("get_local_data"),
+  saveLocalData: (data: string) => invoke<void>("save_local_data", { data }),
+
   /** AI screening model settings; the API key is stored encrypted on disk. */
   getAiConfig: () => invoke<AiConfig>("get_ai_config"),
   saveAiConfig: (config: AiConfig) => invoke<void>("save_ai_config", { config }),

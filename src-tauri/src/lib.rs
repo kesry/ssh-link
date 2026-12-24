@@ -200,6 +200,8 @@ pub fn run() {
             commands::set_password,
             commands::unlock_hosts,
             commands::lock_hosts,
+            commands::get_local_data,
+            commands::save_local_data,
             commands::get_ai_config,
             commands::save_ai_config,
             commands::mcp_answer,

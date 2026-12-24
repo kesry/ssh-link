@@ -333,6 +333,30 @@ export function SettingsDialog() {
                 </div>
 
                 <div className="field">
+                  <span>空闲自动锁定</span>
+                  <div className="segmented">
+                    {[
+                      { label: "关闭", value: 0 },
+                      { label: "5 分钟", value: 5 },
+                      { label: "15 分钟", value: 15 },
+                      { label: "30 分钟", value: 30 },
+                      { label: "60 分钟", value: 60 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        className={form.autoLockMinutes === opt.value ? "active" : ""}
+                        onClick={() => set("autoLockMinutes", opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <small className="field-hint">
+                    闲置一段时间后忘记主密码、回到锁屏。需要先设置主密码；窗口最小化时不会触发。
+                  </small>
+                </div>
+
+                <div className="field">
                   <span>终端字体</span>
                   <Dropdown
                     value={presetValue}

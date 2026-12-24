@@ -65,6 +65,14 @@ pub struct Settings {
     /// 日志等级：off / error / info / debug。
     #[serde(default = "default_log_level")]
     pub log_level: String,
+    /// 空闲多少分钟后重新锁上主密码，0 表示关闭。
+    #[serde(default = "default_auto_lock")]
+    pub auto_lock_minutes: u32,
+    /// Base64 `nonce || ciphertext` of the local UI data (command history,
+    /// snippets, send pages), encrypted with the data key. Those used to sit
+    /// in browser localStorage as plaintext.
+    #[serde(default)]
+    pub local_data_enc: Option<String>,
 }
 
 /// Settings exposed to the UI (the encryption key is never sent to the frontend).
@@ -108,6 +116,9 @@ pub struct SettingsView {
     /// 日志等级：off / error / info / debug。
     #[serde(default = "default_log_level")]
     pub log_level: String,
+    /// 空闲多少分钟后重新锁上主密码，0 表示关闭。
+    #[serde(default = "default_auto_lock")]
+    pub auto_lock_minutes: u32,
 }
 
 impl Default for Settings {
@@ -133,6 +144,8 @@ impl Default for Settings {
             ai_api_key_enc: None,
             log_enabled: default_true(),
             log_level: default_log_level(),
+            auto_lock_minutes: default_auto_lock(),
+            local_data_enc: None,
         }
     }
 }
@@ -156,6 +169,7 @@ impl Default for SettingsView {
             ai_model: String::new(),
             log_enabled: default_true(),
             log_level: default_log_level(),
+            auto_lock_minutes: default_auto_lock(),
         }
     }
 }
@@ -213,6 +227,7 @@ impl Settings {
             ai_model: self.ai_model.clone(),
             log_enabled: self.log_enabled,
             log_level: self.log_level.clone(),
+            auto_lock_minutes: self.auto_lock_minutes,
         }
     }
 
@@ -233,6 +248,7 @@ impl Settings {
         self.ai_model = view.ai_model.clone();
         self.log_enabled = view.log_enabled;
         self.log_level = view.log_level.clone();
+        self.auto_lock_minutes = view.auto_lock_minutes.min(24 * 60);
     }
 }
 
@@ -254,6 +270,10 @@ fn default_line_height() -> u32 {
 
 fn default_letter_spacing() -> u32 {
     0
+}
+
+fn default_auto_lock() -> u32 {
+    15
 }
 
 fn default_keepalive() -> u64 {
@@ -361,6 +381,30 @@ mod tests {
         let mut again = loaded.clone();
         again.apply_view(&loaded.view());
         assert_eq!(again.ai_api_key_enc.as_deref(), Some("secret-blob"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn auto_lock_defaults_and_view_round_trip() {
+        let path = temp_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Older files have no autoLockMinutes: fall back to the 15 minute default.
+        std::fs::write(&path, r#"{"mcpPort":8642}"#).unwrap();
+        let (loaded, damaged) = Settings::load(&path);
+        assert!(!damaged);
+        assert_eq!(loaded.auto_lock_minutes, 15);
+
+        let mut view = loaded.view();
+        assert_eq!(view.auto_lock_minutes, 15);
+        view.auto_lock_minutes = 30;
+        let mut settings = loaded.clone();
+        settings.apply_view(&view);
+        assert_eq!(settings.auto_lock_minutes, 30);
+
+        // Out-of-range values are clamped instead of locking forever.
+        view.auto_lock_minutes = 99_999;
+        settings.apply_view(&view);
+        assert_eq!(settings.auto_lock_minutes, 24 * 60);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

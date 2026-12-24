@@ -1,5 +1,13 @@
 import { create } from "zustand";
 import { api } from "./api";
+import {
+  cachedLocalData,
+  ensureLocalData,
+  flushLocalData,
+  resetLocalData,
+  updateLocalData,
+  type SendPageData,
+} from "./localData";
 import { emptyHost } from "./types";
 import type {
   AdbDevice,
@@ -115,6 +123,8 @@ interface AppState {
   history: string[];
   /** Saved quick commands ("快捷"). */
   snippets: Snippet[];
+  /** Bumped when history / snippets are loaded or cleared (see localData.ts). */
+  localDataVersion: number;
 
   /** Current themed modal (prompt/confirm/alert). */
   modal: ModalRequest | null;
@@ -304,30 +314,6 @@ function lighten(hex: string, amount: number): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
-const HISTORY_KEY = "ssh-link-history";
-const SNIPPET_KEY = "ssh-link-snippets";
-
-function readHistory(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function readSnippets(): Snippet[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(SNIPPET_KEY) || "[]");
-    if (!Array.isArray(v)) return [];
-    return v
-      .filter((s) => s && typeof s.id === "string" && typeof s.command === "string")
-      .map((s) => ({ id: s.id, name: String(s.name ?? ""), command: s.command }));
-  } catch {
-    return [];
-  }
-}
-
 interface LayoutPrefs {
   leftWidth: number;
   rightWidth: number;
@@ -387,6 +373,7 @@ export const useStore = create<AppState>()((set, get) => ({
     aiModel: "",
     logEnabled: true,
     logLevel: "info",
+    autoLockMinutes: 15,
   },
   settingsOpen: false,
   settingsTab: "storage",
@@ -412,9 +399,10 @@ export const useStore = create<AppState>()((set, get) => ({
   notices: [],
   seenPorts: [],
   detectedHosts: [],
-  history: readHistory(),
+  history: [],
   sendPagesVersion: 0,
-  snippets: readSnippets(),
+  snippets: [],
+  localDataVersion: 0,
   modal: null,
   recording: { active: false, startedAt: 0, events: [] },
   lock: null,
@@ -479,6 +467,7 @@ export const useStore = create<AppState>()((set, get) => ({
       return;
     }
     const hosts = await api.listHosts().catch(() => []);
+    const local = await ensureLocalData().catch(() => null);
     set({
       settings,
       hosts,
@@ -487,6 +476,9 @@ export const useStore = create<AppState>()((set, get) => ({
       theme,
       lock: null,
       hasMasterPassword: true,
+      history: local?.history ?? [],
+      snippets: local?.snippets ?? [],
+      localDataVersion: get().localDataVersion + 1,
     });
     // Older versions saved auto-detected devices into the hosts file; drop them
     // so the list always reflects the live USB state.
@@ -497,25 +489,48 @@ export const useStore = create<AppState>()((set, get) => ({
     const ok = await api.unlockHosts(password);
     if (!ok) return false;
     const hosts = await api.listHosts().catch(() => []);
-    set({ hosts, ready: true, lock: null });
+    const local = await ensureLocalData().catch(() => null);
+    set({
+      hosts,
+      ready: true,
+      lock: null,
+      history: local?.history ?? [],
+      snippets: local?.snippets ?? [],
+      localDataVersion: get().localDataVersion + 1,
+    });
     return true;
   },
 
   setMasterPassword: async (password) => {
     await api.setPassword(password);
     const hosts = await api.listHosts().catch(() => []);
-    set({ hosts, ready: true, lock: null, hasMasterPassword: true });
+    const local = await ensureLocalData().catch(() => null);
+    set({
+      hosts,
+      ready: true,
+      lock: null,
+      hasMasterPassword: true,
+      history: local?.history ?? [],
+      snippets: local?.snippets ?? [],
+      localDataVersion: get().localDataVersion + 1,
+    });
   },
 
   lockHosts: async () => {
+    // Persist any pending edit before the key goes away.
+    await flushLocalData().catch(() => undefined);
     await api.lockHosts();
     // Saved hosts must disappear along with the key; open sessions stay.
+    resetLocalData();
     set({
       lock: { kind: "unlock" },
       hosts: [],
       detectedHosts: [],
       seenPorts: [],
       hostDialog: { open: false },
+      history: [],
+      snippets: [],
+      localDataVersion: get().localDataVersion + 1,
     });
   },
 
@@ -933,21 +948,18 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   addSendPage: (name, content) => {
-    const KEY = "ssh-link-send-pages";
-    let state: { pages: { id: string; name: string; content: string }[] } = { pages: [] };
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) state = JSON.parse(raw);
-      if (!Array.isArray(state.pages)) state.pages = [];
-    } catch {
-      state = { pages: [] };
-    }
-    state.pages.push({ id: crypto.randomUUID(), name, content });
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ ...state, activeIndex: state.pages.length - 1 }));
-    } catch {
-      /* storage full — ignore */
-    }
+    const data = cachedLocalData();
+    if (!data) return; // locked: no place to keep the page
+    const page: SendPageData = { id: crypto.randomUUID(), name, content };
+    const pages: SendPageData[] = [...(data.send?.pages ?? []), page];
+    updateLocalData({
+      send: {
+        pages,
+        activeIndex: pages.length - 1,
+        mode: data.send?.mode ?? "text",
+        intervalSec: data.send?.intervalSec ?? 1,
+      },
+    });
     set((st) => ({ sendPagesVersion: st.sendPagesVersion + 1 }));
   },
 
@@ -955,12 +967,12 @@ export const useStore = create<AppState>()((set, get) => ({
     const v = cmd.trim();
     if (!v) return;
     const next = [v, ...get().history.filter((h) => h !== v)].slice(0, 200);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    updateLocalData({ history: next });
     set({ history: next });
   },
 
   clearHistory: () => {
-    localStorage.removeItem(HISTORY_KEY);
+    updateLocalData({ history: [] });
     set({ history: [] });
   },
 
@@ -968,13 +980,13 @@ export const useStore = create<AppState>()((set, get) => ({
     const list = get().snippets;
     const idx = list.findIndex((s) => s.id === snippet.id);
     const next = idx >= 0 ? list.map((s) => (s.id === snippet.id ? snippet : s)) : [...list, snippet];
-    localStorage.setItem(SNIPPET_KEY, JSON.stringify(next));
+    updateLocalData({ snippets: next });
     set({ snippets: next });
   },
 
   removeSnippet: (id) => {
     const next = get().snippets.filter((s) => s.id !== id);
-    localStorage.setItem(SNIPPET_KEY, JSON.stringify(next));
+    updateLocalData({ snippets: next });
     set({ snippets: next });
   },
 

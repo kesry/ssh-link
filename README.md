@@ -102,6 +102,10 @@ pnpm build   # frontend typecheck + production build
   characters, PBKDF2-HMAC-SHA256). Data files are written atomically and are
   readable by their owner only; the lock button in the title bar asks for the
   password again.
+- Command history, quick commands and the send-panel pages are stored in the
+  same encrypted file (not in browser localStorage), and are dropped from
+  memory when the app locks. Settings offer an idle auto-lock (15 minutes by
+  default, 0 disables it); a minimised window does not count as idle.
 - Server host keys are verified against the standard OpenSSH
   `~/.ssh/known_hosts`. The first connection records the key (TOFU) and shows
   its SHA-256 fingerprint; later connections must match it, otherwise the

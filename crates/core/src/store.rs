@@ -130,6 +130,19 @@ impl Store {
         let check =
             crypto::encrypt(&key, crypto::PASSWORD_CHECK_PLAINTEXT).map_err(StoreError::Crypto)?;
 
+        // 1a) Re-encrypt the local UI data (history / snippets / send pages)
+        //     with the new key as well. A read error aborts the change.
+        let local_data_enc = match self.local_data() {
+            Ok(None) => None,
+            Ok(Some(plain)) => Some(
+                STANDARD
+                    .encode(crypto::encrypt(&key, plain.as_bytes()).map_err(StoreError::Crypto)?),
+            ),
+            // No old key exists: the blob is already unreadable, drop it.
+            Err(StoreError::NoKey) => None,
+            Err(e) => return Err(e),
+        };
+
         // 1) Re-encrypt the hosts into a temporary file with the new key.
         let pending = match &hosts_path {
             Some(path) if path.exists() => {
@@ -147,6 +160,7 @@ impl Store {
             let mut guard = self.lock();
             guard.password_salt = Some(STANDARD.encode(&salt));
             guard.password_check = Some(STANDARD.encode(&check));
+            guard.local_data_enc = local_data_enc;
             // The raw key must never stay on disk once a password protects it.
             guard.encryption_key = None;
             if let Err(e) = guard.save(&self.settings_path) {
@@ -280,6 +294,31 @@ impl Store {
         if config.api_key.is_some() {
             guard.ai_api_key_enc = encrypted;
         }
+        guard
+            .save(&self.settings_path)
+            .map_err(StoreError::Settings)
+    }
+
+    /// Local UI data (command history, snippets, send pages) that used to live
+    /// in browser localStorage as plaintext. Stored as one AES-GCM blob inside
+    /// the settings file, encrypted with the same key as the hosts.
+    pub fn local_data(&self) -> Result<Option<String>, StoreError> {
+        let enc = self.lock().local_data_enc.clone();
+        let Some(enc) = enc else {
+            return Ok(None);
+        };
+        let blob = STANDARD
+            .decode(&enc)
+            .map_err(|e| StoreError::Crypto(e.to_string()))?;
+        let plain = crypto::decrypt(&self.key()?, &blob).map_err(StoreError::Crypto)?;
+        Ok(Some(String::from_utf8_lossy(&plain).into_owned()))
+    }
+
+    pub fn save_local_data(&self, json: &str) -> Result<(), StoreError> {
+        self.ensure_writable()?;
+        let blob = crypto::encrypt(&self.key()?, json.as_bytes()).map_err(StoreError::Crypto)?;
+        let mut guard = self.lock();
+        guard.local_data_enc = Some(STANDARD.encode(blob));
         guard
             .save(&self.settings_path)
             .map_err(StoreError::Settings)
@@ -883,6 +922,33 @@ mod tests {
             })
             .unwrap();
         assert_eq!(store.ai_config().unwrap().api_key, None);
+    }
+
+    #[test]
+    fn local_data_is_encrypted_and_survives_password_changes() {
+        let (store, _) = tmp_store();
+        let payload = r#"{"version":1,"history":["ls -la"],"snippets":[],"send":null}"#;
+        store.save_local_data(payload).unwrap();
+
+        // Not stored in clear text in the settings file.
+        let raw = std::fs::read_to_string(store.settings_path.clone()).unwrap();
+        assert!(!raw.contains("ls -la"));
+        assert!(raw.contains("localDataEnc"));
+        assert_eq!(store.local_data().unwrap().as_deref(), Some(payload));
+
+        // Re-encrypted with the new key when the master password changes.
+        store.set_password("a-long-password").unwrap();
+        assert_eq!(store.local_data().unwrap().as_deref(), Some(payload));
+
+        // A fresh process cannot read it until the password is entered.
+        let reopened = Store::new(store.settings_path.parent().unwrap());
+        assert!(reopened.local_data().is_err());
+        assert!(reopened.save_local_data(payload).is_err());
+        assert!(reopened.unlock("a-long-password").unwrap());
+        assert_eq!(reopened.local_data().unwrap().as_deref(), Some(payload));
+
+        reopened.lock_hosts();
+        assert!(reopened.local_data().is_err());
     }
 
     #[cfg(unix)]

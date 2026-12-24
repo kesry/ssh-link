@@ -75,6 +75,18 @@ pub fn lock_hosts(store: State<'_, Store>) {
     store.lock_hosts();
 }
 
+/// Local UI data (command history, snippets, send pages). Stored encrypted
+/// inside the settings file, so it is only readable while unlocked.
+#[tauri::command]
+pub fn get_local_data(store: State<'_, Store>) -> Result<Option<String>, String> {
+    store.local_data().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_local_data(store: State<'_, Store>, data: String) -> Result<(), String> {
+    store.save_local_data(&data).map_err(|e| e.to_string())
+}
+
 /// AI screening model configuration (the API key is stored encrypted).
 #[tauri::command]
 pub fn get_ai_config(store: State<'_, Store>) -> Result<ssh_link_core::AiConfig, String> {
