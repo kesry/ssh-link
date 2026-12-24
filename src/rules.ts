@@ -285,13 +285,121 @@ function writesEtc(tokens: string[]): boolean {
   });
 }
 
+/** How often an encoded payload may be decoded and re-analysed. */
+const DECODE_DEPTH_LIMIT = 2;
+const MAX_DECODED_CHARS = 4096;
+
+const hasDecoder = (cmd: string) =>
+  cmd.includes("base64 -d") ||
+  cmd.includes("base64 --decode") ||
+  cmd.includes("base64 -i") ||
+  cmd.includes("openssl base64 -d") ||
+  cmd.includes("openssl enc -base64 -d") ||
+  cmd.includes("xxd -r");
+
+function decodeBase64(word: string): string | null {
+  if (!/^[A-Za-z0-9+/=_-]+$/.test(word)) return null;
+  try {
+    const normalized = word.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!text.trim()) return null;
+    const printable = [...text].every(
+      (c) => c === "\n" || c === "\r" || c === "\t" || c.charCodeAt(0) >= 32,
+    );
+    return printable ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+function decodeHex(word: string): string | null {
+  if (word.length < 16 || word.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(word)) return null;
+  try {
+    const bytes = new Uint8Array(word.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(word.slice(i * 2, i * 2 + 2), 16);
+    }
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+    if (!text.trim()) return null;
+    const printable = [...text].every(
+      (c) => c === "\n" || c === "\r" || c === "\t" || c.charCodeAt(0) >= 32,
+    );
+    return printable ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Decode a payload that is itself encoded again (`base64` of `base64`). */
+function decodeChain(text: string): string {
+  let current = text;
+  for (let i = 0; i < 2; i++) {
+    const candidate = current.trim();
+    if (
+      !candidate ||
+      candidate.length > MAX_DECODED_CHARS ||
+      /\s/.test(candidate)
+    ) {
+      break;
+    }
+    const next = decodeBase64(candidate);
+    if (next === null) break;
+    current = next;
+  }
+  return current;
+}
+
+/** Strings in the command that look like payloads for the decoder it invokes. */
+function decodedPayloads(cmd: string): string[] {
+  const out: string[] = [];
+  const allowHex = cmd.includes("xxd -r");
+  for (const raw of cmd.split(/\s+/)) {
+    const word = raw.replace(/^['"`;&|()<>]+|['"`;&|()<>]+$/g, "");
+    if (word.length < 8 || word.length > MAX_DECODED_CHARS) continue;
+    const decoded = decodeBase64(word) ?? (allowHex ? decodeHex(word) : null);
+    if (decoded !== null) {
+      const text = decodeChain(decoded);
+      if (!out.includes(text)) out.push(text);
+    }
+  }
+  return out;
+}
+
+const riskRank = (level: RiskLevel) => (level === "block" ? 2 : level === "confirm" ? 1 : 0);
+
 /** Classify a command line with the built-in rules only. */
 export function ruleAnalyze(raw: string): RiskResult {
+  return ruleAnalyzeAtDepth(raw, 0);
+}
+
+function ruleAnalyzeAtDepth(raw: string, depth: number): RiskResult {
   const cmd = normalize(raw);
   if (!cmd) return safe();
+  // Decoder detection uses the lowercased copy; the payload itself is
+  // case-sensitive and must come from the original command.
+  const original = raw;
 
   const block = (reason: string): RiskResult => ({ level: "block", reason, source: "rule" });
   const confirm = (reason: string): RiskResult => ({ level: "confirm", reason, source: "rule" });
+
+  // `echo cm0gLXJmIC8= | base64 -d | bash`: decode the payload and classify
+  // what the shell will actually run.
+  if (depth < DECODE_DEPTH_LIMIT && hasDecoder(original.toLowerCase())) {
+    for (const payload of decodedPayloads(original)) {
+      const risk = ruleAnalyzeAtDepth(payload, depth + 1);
+      if (riskRank(risk.level) > 0) {
+        return {
+          level: risk.level,
+          reason: `命令会先解码再交给 shell 执行，解码后的内容有风险：${risk.reason}`,
+          source: "rule",
+        };
+      }
+    }
+  }
+
   const tokens = tokenize(cmd);
 
   // --- absolutely refused --------------------------------------------------

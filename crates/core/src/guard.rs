@@ -5,10 +5,13 @@
 //! user. The two must stay in sync.
 //!
 //! The rules are a safety net, not a security boundary: shell syntax is far
-//! too flexible for a block list to catch everything (think `base64 | bash`).
-//! That is why a "needs confirmation" command coming from an AI client must be
-//! approved by the human user, never by the client itself.
+//! too flexible for a block list to catch everything. Base64 / hex payloads
+//! piped into a shell are decoded and analysed again (up to a small depth), but
+//! that is still best effort. That is why a "needs confirmation" command coming
+//! from an AI client must be approved by the human user, never from the client.
 
+use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
+use base64::Engine;
 use serde::Serialize;
 
 /// How dangerous a command is judged to be.
@@ -378,12 +381,137 @@ fn writes_etc(tokens: &[&str]) -> bool {
     })
 }
 
+/// How often an encoded payload may be decoded and re-analysed.
+const DECODE_DEPTH_LIMIT: u8 = 2;
+const MAX_DECODED_CHARS: usize = 4096;
+
+/// Whether the command decodes something (`base64 -d`, `xxd -r`, …).
+fn has_decoder(c: &str) -> bool {
+    c.contains("base64 -d")
+        || c.contains("base64 --decode")
+        || c.contains("base64 -i")
+        || c.contains("openssl base64 -d")
+        || c.contains("openssl enc -base64 -d")
+        || c.contains("xxd -r")
+}
+
+fn printable_text(bytes: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let ok = text
+        .chars()
+        .all(|c| c == '\n' || c == '\r' || c == '\t' || !c.is_control());
+    (ok && !text.trim().is_empty()).then(|| text.to_string())
+}
+
+fn decode_base64(word: &str) -> Option<String> {
+    if !word
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_'))
+    {
+        return None;
+    }
+    let bytes = STANDARD
+        .decode(word)
+        .or_else(|_| URL_SAFE.decode(word))
+        .or_else(|_| URL_SAFE_NO_PAD.decode(word))
+        .ok()?;
+    printable_text(&bytes)
+}
+
+fn decode_hex(word: &str) -> Option<String> {
+    if word.len() < 16 || word.len() % 2 != 0 {
+        return None;
+    }
+    if !word.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bytes: Vec<u8> = (0..word.len())
+        .step_by(2)
+        .filter_map(|i| u8::from_str_radix(&word[i..i + 2], 16).ok())
+        .collect();
+    printable_text(&bytes)
+}
+
+/// Decode a payload that is itself encoded again (`base64` of `base64`).
+fn decode_chain(mut text: String) -> String {
+    for _ in 0..2 {
+        let candidate = text.trim();
+        if candidate.is_empty()
+            || candidate.len() > MAX_DECODED_CHARS
+            || candidate.chars().any(char::is_whitespace)
+        {
+            break;
+        }
+        match decode_base64(candidate) {
+            Some(next) => text = next,
+            None => break,
+        }
+    }
+    text
+}
+
+/// Strings in the command that look like payloads for the decoder it invokes.
+fn decoded_payloads(c: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let hex = c.contains("xxd -r");
+    for word in c.split_whitespace() {
+        let word = word.trim_matches(|ch: char| {
+            matches!(
+                ch,
+                '\'' | '"' | '`' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
+            )
+        });
+        if word.len() < 8 || word.len() > MAX_DECODED_CHARS {
+            continue;
+        }
+        let decoded = decode_base64(word).or_else(|| hex.then(|| decode_hex(word)).flatten());
+        if let Some(text) = decoded {
+            let text = decode_chain(text);
+            if !out.contains(&text) {
+                out.push(text);
+            }
+        }
+    }
+    out
+}
+
+fn risk_rank(level: Risk) -> u8 {
+    match level {
+        Risk::Safe => 0,
+        Risk::Confirm => 1,
+        Risk::Block => 2,
+    }
+}
+
 /// Classify a command line.
 pub fn analyze_command(cmd: &str) -> CommandRisk {
+    analyze_at_depth(cmd, 0)
+}
+
+fn analyze_at_depth(cmd: &str, depth: u8) -> CommandRisk {
     let c = normalize(cmd);
     if c.is_empty() {
         return CommandRisk::safe();
     }
+
+    // `echo cm0gLXJmIC8= | base64 -d | bash`: decode the payload and classify
+    // what the shell will actually run. The payload is case-sensitive, so it
+    // is taken from the original command, not the lowercased copy.
+    if depth < DECODE_DEPTH_LIMIT && has_decoder(&cmd.to_lowercase()) {
+        for payload in decoded_payloads(cmd) {
+            let risk = analyze_at_depth(&payload, depth + 1);
+            if risk_rank(risk.level) > risk_rank(Risk::Safe) {
+                return CommandRisk {
+                    level: risk.level,
+                    reason: format!(
+                        "命令会先解码再交给 shell 执行，解码后的内容有风险：{}",
+                        risk.reason
+                    ),
+                };
+            }
+        }
+    }
+
     let tokens = tokenize(&c);
 
     // --- absolutely refused ------------------------------------------------
@@ -871,6 +999,43 @@ mod tests {
         ] {
             assert_eq!(analyze_command(cmd).level, Risk::Confirm, "{cmd}");
         }
+    }
+
+    #[test]
+    fn decodes_base64_and_hex_payloads_before_classifying() {
+        let danger = STANDARD.encode("rm -rf /");
+        for cmd in [
+            format!("echo {danger} | base64 -d | bash"),
+            format!("printf '{danger}' | base64 --decode | sh"),
+            format!("echo {danger} | openssl base64 -d | sh"),
+            // Nested encoding is followed a couple of levels deep.
+            format!(
+                "echo {} | base64 -d | base64 -d | bash",
+                STANDARD.encode(&danger)
+            ),
+        ] {
+            assert_eq!(analyze_command(&cmd).level, Risk::Block, "{cmd}");
+        }
+
+        let confirm = STANDARD.encode("rm -rf /tmp/build");
+        assert_eq!(
+            analyze_command(&format!("echo {confirm} | base64 -d | bash")).level,
+            Risk::Confirm
+        );
+
+        // A payload that decodes to something harmless stays harmless.
+        let benign = STANDARD.encode("echo hello");
+        assert_eq!(
+            analyze_command(&format!("echo {benign} | base64 -d")).level,
+            Risk::Safe
+        );
+
+        // Hex payloads fed to `xxd -r`.
+        let hex = "726d202d7266202f"; // rm -rf /
+        assert_eq!(
+            analyze_command(&format!("echo {hex} | xxd -r -p | bash")).level,
+            Risk::Block
+        );
     }
 
     #[test]

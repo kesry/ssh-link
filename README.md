@@ -115,8 +115,10 @@ pnpm build   # frontend typecheck + production build
 - The built-in MCP server listens on 127.0.0.1 only and needs a token issued in
   the settings. A command the rules call risky runs only after the user approves
   it in a dialog inside ssh-link; the AI client has no parameter to approve
-  anything itself. The rules are a safety net, not a security boundary, and the
-  output redaction is best effort.
+  anything itself. Base64/hex payloads handed to a decoder (`base64 -d`,
+  `xxd -r`) are decoded and screened again (nested encoding up to two levels),
+  but the rules are still a safety net, not a security boundary; the output
+  redaction is best effort too.
 - `ssh://` and `ssh-link://` links can be opened by any web page, so a link never
   connects silently: ssh-link asks first and always shows the real `user@host`
   in the tab, whatever label the link carries.
