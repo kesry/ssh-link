@@ -16,6 +16,9 @@ export type Theme = "dark" | "light";
 
 export type SettingsTab = "storage" | "general" | "host" | "ai" | "about";
 
+/** Prevents overlapping metrics polls from stacking up on a slow connection. */
+let metricsRequestInFlight = false;
+
 export interface TransferState {
   active: boolean;
   label: string;
@@ -773,9 +776,13 @@ export const useStore = create<AppState>()((set, get) => ({
       if (metrics) set({ metrics: null, latencyMs: 0 });
       return;
     }
+    if (metricsRequestInFlight) return;
+    metricsRequestInFlight = true;
     try {
       const t0 = performance.now();
       const m = await api.sessionMetrics(activeId);
+      // A poll that started before a tab switch must not paint over the new tab.
+      if (get().activeId !== activeId) return;
       set({ metrics: m, latencyMs: Math.round(performance.now() - t0) });
       // Directory sync: only follow real shell `cd` changes, never fight the
       // user's own UI navigation (上一级 / 目录树点击).
@@ -786,6 +793,8 @@ export const useStore = create<AppState>()((set, get) => ({
       }
     } catch {
       /* not ready */
+    } finally {
+      metricsRequestInFlight = false;
     }
   },
 
@@ -1034,7 +1043,19 @@ export const useStore = create<AppState>()((set, get) => ({
       keepaliveInterval: get().settings.keepaliveInterval,
     }));
     const adbHosts = detectedHosts.filter((h) => h.kind === "adb");
-    set({ seenPorts: ports, detectedHosts: [...serialHosts, ...adbHosts] });
+    const nextHosts = [...serialHosts, ...adbHosts];
+    const samePorts =
+      ports.length === seenPorts.length && ports.every((p, i) => p === seenPorts[i]);
+    const sameHosts =
+      nextHosts.length === detectedHosts.length &&
+      nextHosts.every((h, i) => {
+        const prev = detectedHosts[i];
+        return prev?.id === h.id && prev?.serialPort === h.serialPort;
+      });
+    // Avoid replacing state (and re-rendering the host list) when a scan
+    // found nothing new.
+    if (samePorts && sameHosts) return;
+    set({ seenPorts: ports, detectedHosts: nextHosts });
   },
   clearNotices: () => set({ notices: [] }),
 

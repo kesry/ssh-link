@@ -77,13 +77,13 @@ export default function App() {
     void init();
   }, [init]);
 
-  // Serial ports are polled locally; ADB devices are pushed by the backend
-  // watchdog (adb server socket) so no adb process is spawned repeatedly.
+  // Scan once at startup; after that the backend USB watcher pushes a
+  // `usb:changed` event on hot-plug, so a 4s polling loop (and the store
+  // re-render it caused) is unnecessary. ADB devices are pushed by the
+  // backend watchdog (adb server socket) as well.
   useEffect(() => {
     void scanSerialPorts();
     void scanAdbDevices();
-    const t = setInterval(() => void scanSerialPorts(), 4000);
-    return () => clearInterval(t);
   }, [scanSerialPorts, scanAdbDevices]);
 
   // An external page (bastion console) can hand us a ssh:// URL while running:
@@ -176,9 +176,21 @@ export default function App() {
 
   useEffect(() => {
     if (!activeId) return;
-    const timer = setInterval(() => void refreshMetrics(), 2000);
+    // 3s matches Nezha's default report cadence: cheap on weak remote CPUs
+    // while still feeling live. Skip polls while the window is hidden.
+    const tick = () => {
+      if (document.visibilityState === "visible") void refreshMetrics();
+    };
+    const timer = setInterval(tick, 3000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshMetrics();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     void refreshMetrics();
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [activeId, refreshMetrics]);
 
   // When the active session changes, sync the SFTP directory + metrics.

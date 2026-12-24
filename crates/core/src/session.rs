@@ -7,11 +7,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{mpsc, OnceCell};
+use tokio::sync::{mpsc, Mutex as AsyncMutex, OnceCell};
 use uuid::Uuid;
 
 use crate::models::{FileEntry, HostConfig, Metrics, SessionInfo, SessionStatus};
-use crate::ssh::{self, SharedHandle};
+use crate::ssh::{self, MetricsCollector, SharedHandle};
 
 /// An event produced by a session and forwarded to the frontend.
 #[derive(Debug, Clone)]
@@ -54,6 +54,8 @@ struct SessionEntry {
     resize_tx: mpsc::Sender<(u32, u32)>,
     /// Filled in once the SSH handshake completes.
     handle: Arc<OnceCell<SharedHandle>>,
+    /// Per-session metrics state (previous samples + cached static data).
+    collector: Arc<AsyncMutex<MetricsCollector>>,
 }
 
 /// A boxed future that drives one session; spawn it on a runtime.
@@ -101,6 +103,7 @@ impl SessionManager {
             stdin_tx,
             resize_tx,
             handle: handle_cell.clone(),
+            collector: Arc::new(AsyncMutex::new(MetricsCollector::default())),
         };
         self.lock().insert(id.clone(), entry);
 
@@ -266,8 +269,20 @@ impl SessionManager {
     }
 
     pub async fn metrics(&self, id: &str) -> Result<Metrics, String> {
-        let handle = self.handle_for(id)?;
-        ssh::collect_metrics(&handle).await
+        let (handle, collector) = {
+            let guard = self.lock();
+            let entry = guard
+                .get(id)
+                .ok_or_else(|| "session not found".to_string())?;
+            let handle = entry
+                .handle
+                .get()
+                .cloned()
+                .ok_or_else(|| "session is not connected yet".to_string())?;
+            (handle, entry.collector.clone())
+        };
+        let mut collector = collector.lock().await;
+        ssh::collect_metrics(&handle, &mut collector).await
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SessionEntry>> {
