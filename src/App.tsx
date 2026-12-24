@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from "react";
 import {
+  api,
   onAdbDevices,
+  onMcpConfirm,
   onQuickConnect,
   onSessionExit,
   onSessionNotice,
@@ -94,7 +96,12 @@ export default function App() {
     let unlisten: (() => void) | null = null;
     void onQuickConnect((req) => {
       if (disposed) return;
-      void useStore.getState().quickConnect(req).catch(() => undefined);
+      // A link can be triggered by any web page: ask before following it.
+      void useStore
+        .getState()
+        .confirmExternalRequest(req)
+        .then((ok) => (ok ? useStore.getState().quickConnect(req) : undefined))
+        .catch(() => undefined);
     }).then((fn) => (disposed ? fn() : (unlisten = fn)));
     return () => {
       disposed = true;
@@ -158,7 +165,8 @@ export default function App() {
       const exists = st.sessions.some((x) => x.id === id);
       if (exists) {
         st.updateSessionStatus(id, "closed", "已断开");
-        useStore.setState({ metrics: null, latencyMs: 0 });
+        // Only the tab on screen owns the system / directory panels.
+        if (st.activeId === id) useStore.setState({ metrics: null, latencyMs: 0 });
       } else {
         st.removeSession(id);
       }
@@ -177,6 +185,30 @@ export default function App() {
       unlisteners.forEach((fn) => fn());
     };
   }, [updateSessionStatus, removeSession]);
+
+  // An AI client wants to run a command that needs confirmation. Only the user
+  // can approve it — the client has no way to answer this dialog itself.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void onMcpConfirm((req) => {
+      if (disposed) return;
+      void useStore
+        .getState()
+        .ask({
+          kind: "confirm",
+          title: "AI 助手请求执行命令",
+          message:
+            `AI 客户端请求在 ${req.host} 上执行：\n\n${req.command}\n\n${req.reason}\n\n允许执行吗？`,
+        })
+        .then((answer) => api.mcpAnswer(req.id, answer === true))
+        .catch(() => api.mcpAnswer(req.id, false));
+    }).then((fn) => (disposed ? fn() : (unlisten = fn)));
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeId) return;

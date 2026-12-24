@@ -136,6 +136,8 @@ export interface AdbDevice {
 
 /** A connection request from an external page / URL (never persisted). */
 export interface QuickConnect {
+  /** `url`: came from a ssh:// link — the user is asked before connecting. */
+  source?: "url" | "args";
   host: string;
   port: number;
   username: string;
@@ -176,11 +178,23 @@ export interface Settings {
   mcpEnabled: boolean;
   mcpPort: number;
   mcpAuthorizedUntil: number;
-  aiGuard: boolean;
+  /** Optional AI screening model (see `aiGuard.ts`). */
+  aiEnabled: boolean;
+  aiEndpoint: string;
+  aiModel: string;
   /** 是否写入诊断日志（数据目录下 adb.log）。 */
   logEnabled: boolean;
   /** 日志等级：off / error / info / debug。 */
   logLevel: string;
+}
+
+/** AI screening model settings (the API key is stored encrypted on disk). */
+export interface AiConfig {
+  enabled: boolean;
+  endpoint: string;
+  model: string;
+  /** Left out when the stored key should stay as it is. */
+  apiKey?: string;
 }
 
 /** MCP server state reported by the backend. */

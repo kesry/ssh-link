@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AiConfig,
   AdbDevice,
   FileEntry,
   HostConfig,
@@ -91,6 +92,16 @@ export const api = {
   passwordState: () => invoke<PasswordState>("password_state"),
   setPassword: (password: string) => invoke<void>("set_password", { password }),
   unlockHosts: (password: string) => invoke<boolean>("unlock_hosts", { password }),
+  /** Forget the unlocked key: the master password is needed again. */
+  lockHosts: () => invoke<void>("lock_hosts"),
+
+  /** AI screening model settings; the API key is stored encrypted on disk. */
+  getAiConfig: () => invoke<AiConfig>("get_ai_config"),
+  saveAiConfig: (config: AiConfig) => invoke<void>("save_ai_config", { config }),
+
+  /** Answer the dialog raised for a risky command an AI client wants to run. */
+  mcpAnswer: (id: string, approved: boolean) =>
+    invoke<boolean>("mcp_answer", { id, approved }),
 };
 
 export function onSessionData(cb: (id: string, b64: string) => void): Promise<UnlistenFn> {
@@ -123,6 +134,19 @@ export function onSessionCwd(cb: (id: string, cwd: string) => void): Promise<Unl
 /** User-visible notices emitted while a session is being established. */
 export function onSessionNotice(cb: (text: string) => void): Promise<UnlistenFn> {
   return listen<{ text: string }>("session:notice", (e) => cb(e.payload.text));
+}
+
+/** A command an AI client wants to run is waiting for the user's decision. */
+export interface McpConfirmRequest {
+  id: string;
+  host: string;
+  command: string;
+  reason: string;
+}
+
+/** Fires when an AI client asks to run a command that needs the user's approval. */
+export function onMcpConfirm(cb: (req: McpConfirmRequest) => void): Promise<UnlistenFn> {
+  return listen<McpConfirmRequest>("mcp:confirm", (e) => cb(e.payload));
 }
 
 /** Push-based ADB device list (the core watches the adb server socket). */

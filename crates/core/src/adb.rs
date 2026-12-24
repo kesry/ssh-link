@@ -78,17 +78,7 @@ pub(crate) fn adb_log(message: impl AsRef<str>) {
         .unwrap_or(0);
     let line = format!("[{now}] {}\n", message.as_ref());
     eprintln!("[adb] {}", message.as_ref());
-    let path = log_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    append_log(&line);
 }
 
 /// 只在高等级（error 及以上）记录的错误日志。
@@ -102,9 +92,23 @@ pub(crate) fn adb_log_error(message: impl AsRef<str>) {
         .unwrap_or(0);
     let line = format!("[{now}] [error] {}\n", message.as_ref());
     eprintln!("[adb][error] {}", message.as_ref());
+    append_log(&line);
+}
+
+/// Append one line to `adb.log`, keeping the file bounded: past
+/// [`ADB_LOG_LIMIT`] bytes it is rotated to `adb.log.1` (replacing the
+/// previous rotated file).
+fn append_log(line: &str) {
     let path = log_path();
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
+    }
+    let oversized = std::fs::metadata(&path)
+        .map(|m| m.len() > ADB_LOG_LIMIT)
+        .unwrap_or(false);
+    if oversized {
+        let rotated = path.with_file_name("adb.log.1");
+        let _ = std::fs::rename(&path, rotated);
     }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
@@ -114,6 +118,9 @@ pub(crate) fn adb_log_error(message: impl AsRef<str>) {
         let _ = file.write_all(line.as_bytes());
     }
 }
+
+/// Upper bound for `adb.log` before it is rotated.
+const ADB_LOG_LIMIT: u64 = 1024 * 1024;
 
 /// 缓存解析到的 adb 可执行文件路径。
 static ADB_BIN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -386,7 +393,15 @@ pub fn watch_devices() -> mpsc::UnboundedReceiver<Vec<AdbDevice>> {
         loop {
             if track_once(&tx, &mut last).is_err() {
                 // Server missing or tracking unsupported → query over the socket.
-                let devices = list_devices();
+                // Starting the server spawns a process, so only try that for
+                // the first few misses; afterwards poll quietly (a machine
+                // without a working adb must not get a process spawned every
+                // few seconds forever).
+                let devices = if failures < 3 {
+                    list_devices()
+                } else {
+                    list_devices_quiet()
+                };
                 let key = format!("{devices:?}");
                 if key != last {
                     last = key;
@@ -847,12 +862,18 @@ pub async fn run_adb_session(
         let _ = exit_events.send(SessionEvent::Exit { id: exit_id, code });
     });
 
-    let _ = waiter.join();
-    stop.store(true, Ordering::Relaxed);
-    let _ = writer.join();
-    for r in readers {
-        let _ = r.join();
-    }
+    // Joining these blocking threads here would pin a runtime worker thread
+    // for the whole life of the shell (and starve every other session with
+    // it), so wait for them on the blocking pool instead.
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = waiter.join();
+        stop.store(true, Ordering::Relaxed);
+        let _ = writer.join();
+        for r in readers {
+            let _ = r.join();
+        }
+    })
+    .await;
 }
 
 fn spawn_reader<R: Read + Send + 'static>(

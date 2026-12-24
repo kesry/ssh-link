@@ -196,6 +196,11 @@ interface AppState {
   /** Show a themed modal; resolves with the user's answer. */
   ask: (req: ModalRequest) => Promise<string | boolean | null>;
   answerModal: (value: string | boolean | null) => void;
+  /**
+   * Ask before acting on a connection request that arrived through a link.
+   * Resolves `true` straight away for requests typed on the command line.
+   */
+  confirmExternalRequest: (req: QuickConnect) => Promise<boolean>;
   /** Show a non-interactive "working…" modal. */
   showBusy: (title: string, message: string) => void;
   hideBusy: () => void;
@@ -208,8 +213,12 @@ interface AppState {
 
   /** 主密码锁：null 表示已解锁/无需密码。 */
   lock: { kind: "unlock" } | { kind: "setup" } | null;
+  /** A master password protects the saved hosts. */
+  hasMasterPassword: boolean;
   unlock: (password: string) => Promise<boolean>;
   setMasterPassword: (password: string) => Promise<void>;
+  /** Forget the unlocked key and show the lock screen again. */
+  lockHosts: () => Promise<void>;
 
   /** 全局唯一的打开菜单标识（同一时刻只允许一个右键菜单/弹层）。 */
   activeMenu: string | null;
@@ -349,6 +358,12 @@ const defaultSendHeight =
 
 /** Resolver for the currently open themed modal. */
 let modalResolver: ((v: string | boolean | null) => void) | null = null;
+/**
+ * Modals are shown one at a time. Requests made while another modal is open
+ * wait in line; without the queue a second request would overwrite the first
+ * one's resolver and leave its promise pending forever.
+ */
+let modalQueue: Promise<unknown> = Promise.resolve();
 
 export const useStore = create<AppState>()((set, get) => ({
   hosts: [],
@@ -367,7 +382,9 @@ export const useStore = create<AppState>()((set, get) => ({
     mcpEnabled: false,
     mcpPort: 8642,
     mcpAuthorizedUntil: 0,
-    aiGuard: true,
+    aiEnabled: false,
+    aiEndpoint: "",
+    aiModel: "",
     logEnabled: true,
     logLevel: "info",
   },
@@ -401,6 +418,7 @@ export const useStore = create<AppState>()((set, get) => ({
   modal: null,
   recording: { active: false, startedAt: 0, events: [] },
   lock: null,
+  hasMasterPassword: false,
   recordingPlayerOpen: false,
   searchOpen: false,
   tunnelSessionId: null,
@@ -409,7 +427,11 @@ export const useStore = create<AppState>()((set, get) => ({
   activeMenu: null,
 
   init: async () => {
-    const [settings, sessions] = await Promise.all([api.getSettings(), api.listSessions()]);
+    const [settings, sessions, password] = await Promise.all([
+      api.getSettings(),
+      api.listSessions(),
+      api.passwordState().catch(() => ({ hasPassword: false, locked: false })),
+    ]);
     const theme = (settings.theme as Theme) || "dark";
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("ssh-link-theme", theme);
@@ -422,18 +444,33 @@ export const useStore = create<AppState>()((set, get) => ({
     // to) the hosts file, so the storage setup and master password are irrelevant.
     const pending = await api.quickRequest().catch(() => null);
     if (pending) {
-      set({ settings, sessions, theme, ready: true, lock: null, hosts: [] });
-      await get().quickConnect(pending).catch(() => undefined);
+      set({
+        settings,
+        sessions,
+        theme,
+        ready: true,
+        lock: null,
+        hosts: [],
+        hasMasterPassword: password.hasPassword,
+      });
+      // A link can be triggered by any web page: ask before following it.
+      if (await get().confirmExternalRequest(pending)) {
+        await get().quickConnect(pending).catch(() => undefined);
+      }
       return;
     }
 
     // Master-password gate: hosts.enc can only be read once unlocked.
-    const state = await api.passwordState().catch(() => ({
-      hasPassword: false,
-      locked: false,
-    }));
+    const state = password;
     if (state.locked) {
-      set({ settings, sessions, theme, ready: false, lock: { kind: "unlock" } });
+      set({
+        settings,
+        sessions,
+        theme,
+        ready: false,
+        lock: { kind: "unlock" },
+        hasMasterPassword: state.hasPassword,
+      });
       return;
     }
     // First run (or upgrade from a version without a password): force setup.
@@ -442,7 +479,15 @@ export const useStore = create<AppState>()((set, get) => ({
       return;
     }
     const hosts = await api.listHosts().catch(() => []);
-    set({ settings, hosts, sessions, ready: true, theme, lock: null });
+    set({
+      settings,
+      hosts,
+      sessions,
+      ready: true,
+      theme,
+      lock: null,
+      hasMasterPassword: true,
+    });
     // Older versions saved auto-detected devices into the hosts file; drop them
     // so the list always reflects the live USB state.
     void get().pruneAutoSavedHosts();
@@ -459,7 +504,35 @@ export const useStore = create<AppState>()((set, get) => ({
   setMasterPassword: async (password) => {
     await api.setPassword(password);
     const hosts = await api.listHosts().catch(() => []);
-    set({ hosts, ready: true, lock: null });
+    set({ hosts, ready: true, lock: null, hasMasterPassword: true });
+  },
+
+  lockHosts: async () => {
+    await api.lockHosts();
+    // Saved hosts must disappear along with the key; open sessions stay.
+    set({
+      lock: { kind: "unlock" },
+      hosts: [],
+      detectedHosts: [],
+      seenPorts: [],
+      hostDialog: { open: false },
+    });
+  },
+
+  confirmExternalRequest: async (req) => {
+    if (req.source !== "url") return true;
+    const target = `${req.username}@${req.host}:${req.port}`;
+    const label = req.title
+      ? `链接里给出的名称「${req.title}」只是一个标签，不代表真实连接目标。\n\n`
+      : "";
+    const answer = await get().ask({
+      kind: "confirm",
+      title: "外部连接请求",
+      message:
+        `有页面或程序请求 ssh-link 连接到：\n\n${target}\n\n${label}` +
+        "只在你确认认识这台主机时才连接。要连接吗？",
+    });
+    return answer === true;
   },
 
   setActiveMenu: (id) => set({ activeMenu: id }),
@@ -609,8 +682,10 @@ export const useStore = create<AppState>()((set, get) => ({
   updateSessionStatus: (id, status, message) =>
     set((s) => {
       const sessions = s.sessions.map((x) => (x.id === id ? { ...x, status, message } : x));
-      // A dead session must not leave stale system/directory data behind.
-      if (status === "closed" || status === "error") {
+      // A dead session must not leave stale system/directory data behind —
+      // but only when it is the one being shown; a background tab closing
+      // must not reset the active tab's panels.
+      if ((status === "closed" || status === "error") && s.activeId === id) {
         return {
           sessions,
           metrics: null,
@@ -1060,9 +1135,11 @@ export const useStore = create<AppState>()((set, get) => ({
   clearNotices: () => set({ notices: [] }),
 
   ask: (req) =>
-    new Promise((resolve) => {
-      modalResolver = resolve;
-      set({ modal: req });
+    new Promise<string | boolean | null>((resolve) => {
+      modalQueue = modalQueue.then(() => {
+        modalResolver = resolve;
+        set({ modal: req });
+      });
     }),
 
   answerModal: (value) => {

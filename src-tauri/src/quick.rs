@@ -11,6 +11,19 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Where a quick-connect request came from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuickSource {
+    /// A `ssh://` / `ssh-link://` link: any web page can produce one, so the
+    /// user is asked before connecting and nothing from the link is trusted as
+    /// a label.
+    Url,
+    /// Command-line arguments typed by the user who started the app.
+    #[default]
+    Args,
+}
+
 /// A connection request coming from outside the app.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +43,8 @@ pub struct QuickConnect {
     pub title: Option<String>,
     #[serde(default)]
     pub terminal: String,
+    #[serde(default)]
+    pub source: QuickSource,
 }
 
 fn default_port() -> u16 {
@@ -43,13 +58,7 @@ impl QuickConnect {
         if self.host.is_empty() {
             return None;
         }
-        // Accept "host:port" pasted into the host field.
-        if let Some((h, p)) = split_host_port(&self.host) {
-            self.host = h;
-            if self.port == default_port() {
-                self.port = p;
-            }
-        }
+        self.host = split_host_port(&mut self.port, &self.host);
         if self.port == 0 {
             self.port = default_port();
         }
@@ -69,21 +78,46 @@ impl QuickConnect {
         Some(self)
     }
 
-    /// Display name for the tab.
+    /// Name shown on the tab: always the real `user@host`, so a label passed
+    /// in a link can never make a connection look like it goes somewhere else.
     pub fn display_name(&self) -> String {
-        self.title
-            .clone()
-            .unwrap_or_else(|| format!("{}@{}", self.username, self.host))
+        match &self.title {
+            Some(title) => format!("{}@{} · {}", self.username, self.host, title),
+            None => format!("{}@{}", self.username, self.host),
+        }
     }
 }
 
-fn split_host_port(value: &str) -> Option<(String, u16)> {
-    let (h, p) = value.rsplit_once(':')?;
-    let port: u16 = p.parse().ok()?;
-    if h.is_empty() || port == 0 {
-        return None;
+/// Take the port out of a `host:port` value, returning the bare host.
+///
+/// Understands `host:port`, `[ipv6]:port`, `[ipv6]` and a bare IPv6 literal
+/// (which has no port to split off).
+fn split_host_port(port: &mut u16, value: &str) -> String {
+    if let Some(inner) = value.strip_prefix('[') {
+        if let Some((host, rest)) = inner.split_once(']') {
+            if *port == default_port() {
+                if let Some(p) = rest.strip_prefix(':').and_then(|p| p.parse().ok()) {
+                    *port = p;
+                }
+            }
+            return host.to_string();
+        }
     }
-    Some((h.to_string(), port))
+    if !value.contains('[') && value.matches(':').count() > 1 {
+        return value.to_string(); // bare IPv6 literal
+    }
+    match value.rsplit_once(':') {
+        Some((h, p)) => match p.parse::<u16>() {
+            Ok(parsed) if !h.is_empty() && parsed != 0 => {
+                if *port == default_port() {
+                    *port = parsed;
+                }
+                h.to_string()
+            }
+            _ => value.to_string(),
+        },
+        None => value.to_string(),
+    }
 }
 
 /// Decode one `percent`-encoded component (`%20`, `%40`, …).
@@ -129,6 +163,7 @@ pub fn parse_url(raw: &str) -> Option<QuickConnect> {
         key_path: None,
         title: None,
         terminal: String::new(),
+        source: QuickSource::Url,
     };
 
     // ssh-link://connect?host=…  → authority is the action, host comes from query.
@@ -152,13 +187,7 @@ pub fn parse_url(raw: &str) -> Option<QuickConnect> {
                 }
             }
         }
-        match split_host_port(hostport) {
-            Some((h, p)) => {
-                req.host = decode(&h);
-                req.port = p;
-            }
-            None => req.host = decode(hostport),
-        }
+        req.host = split_host_port(&mut req.port, &decode(hostport));
     }
 
     if let Some(query) = query {
@@ -196,7 +225,9 @@ pub fn parse_url(raw: &str) -> Option<QuickConnect> {
 
 /// Parse command-line arguments (PuTTY-compatible flags are supported).
 pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
-    // A bare URL argument wins.
+    // A bare URL argument wins. It can only have been put there by the system's
+    // URL handler (or typed by the user), and is treated like a link: the user
+    // is asked before connecting.
     for arg in args {
         if let Some(req) = parse_url(arg) {
             return Some(req);
@@ -211,6 +242,7 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
         key_path: None,
         title: None,
         terminal: String::new(),
+        source: QuickSource::Args,
     };
     let mut seen_any = false;
     let mut positional_only = false;
@@ -357,7 +389,8 @@ mod tests {
         assert_eq!(req.host, "host1");
         assert_eq!(req.port, 2200);
         assert_eq!(req.username, "root");
-        assert_eq!(req.display_name(), "prod");
+        // The real target is always part of the tab name.
+        assert_eq!(req.display_name(), "root@host1 · prod");
     }
 
     #[test]
@@ -388,6 +421,25 @@ mod tests {
         let req = parse_args(&args).unwrap();
         assert_eq!(req.host, "h");
         assert_eq!(req.username, "root");
+    }
+
+    #[test]
+    fn url_requests_are_tagged_so_the_ui_can_ask_first() {
+        assert_eq!(parse_url("ssh://root@h").unwrap().source, QuickSource::Url);
+        let flags: Vec<String> = ["-ssh", "root@h"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse_args(&flags).unwrap().source, QuickSource::Args);
+        let url: Vec<String> = ["ssh://root@h"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(parse_args(&url).unwrap().source, QuickSource::Url);
+    }
+
+    #[test]
+    fn ipv6_literals_keep_their_address() {
+        let bracketed = parse_url("ssh://root@[2001:db8::1]:2222").unwrap();
+        assert_eq!(bracketed.host, "2001:db8::1");
+        assert_eq!(bracketed.port, 2222);
+        let bare = parse_url("ssh://root@2001:db8::1").unwrap();
+        assert_eq!(bare.host, "2001:db8::1");
+        assert_eq!(bare.port, 22);
     }
 
     #[test]

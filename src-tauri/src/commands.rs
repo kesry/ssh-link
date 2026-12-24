@@ -69,6 +69,26 @@ pub fn unlock_hosts(store: State<'_, Store>, password: String) -> Result<bool, S
     store.unlock(&password).map_err(|e| e.to_string())
 }
 
+/// Forget the unlocked key: the hosts file needs the master password again.
+#[tauri::command]
+pub fn lock_hosts(store: State<'_, Store>) {
+    store.lock_hosts();
+}
+
+/// AI screening model configuration (the API key is stored encrypted).
+#[tauri::command]
+pub fn get_ai_config(store: State<'_, Store>) -> Result<ssh_link_core::AiConfig, String> {
+    store.ai_config().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_ai_config(
+    store: State<'_, Store>,
+    config: ssh_link_core::AiConfig,
+) -> Result<(), String> {
+    store.save_ai_config(&config).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn save_settings(
     store: State<'_, Store>,
@@ -104,13 +124,12 @@ pub fn delete_host(store: State<'_, Store>, id: String) -> Result<bool, String> 
     store.delete(&id).map_err(|e| e.to_string())
 }
 
+/// Import hosts from a JSON export. Existing hosts are kept: an imported host
+/// replaces a saved one only when both have the same id.
 #[tauri::command]
 pub fn import_hosts(store: State<'_, Store>, json: String) -> Result<usize, String> {
-    let mut hosts: Vec<HostConfig> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-    Store::normalize(&mut hosts);
-    let count = hosts.len();
-    store.replace_all(hosts).map_err(|e| e.to_string())?;
-    Ok(count)
+    let hosts: Vec<HostConfig> = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    store.merge_hosts(hosts).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -300,7 +319,13 @@ pub fn save_recording(
     };
     let file = format!("{}-{}.cast", safe, uuid::Uuid::new_v4());
     let path = dir.join(file);
+    // A recording is a transcript of everything the terminal showed.
     std::fs::write(&path, content).map_err(|e| format!("写入失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -354,13 +379,25 @@ pub fn list_recordings(store: State<'_, Store>) -> Result<Vec<RecordingInfo>, St
 
 /// Read one `.cast` file for playback.
 #[tauri::command]
-pub fn read_recording(path: String) -> Result<String, String> {
+pub fn read_recording(store: State<'_, Store>, path: String) -> Result<String, String> {
+    let path = recording_path(&store, &path)?;
     std::fs::read_to_string(&path).map_err(|e| format!("读取录屏失败：{e}"))
+}
+
+/// Resolve a recording path supplied by the webview: only `.cast` files
+/// directly inside `<data_dir>/session` are accepted, so the recording
+/// commands can never read or delete other files on this machine.
+fn recording_path(store: &Store, requested: &str) -> Result<std::path::PathBuf, String> {
+    let data_dir = store
+        .data_dir()
+        .ok_or_else(|| "请先在设置中选择数据保存位置".to_string())?;
+    ssh_link_core::safe_recording_path(&data_dir, requested)
 }
 
 /// Delete one recording file.
 #[tauri::command]
-pub fn delete_recording(path: String) -> Result<(), String> {
+pub fn delete_recording(store: State<'_, Store>, path: String) -> Result<(), String> {
+    let path = recording_path(&store, &path)?;
     std::fs::remove_file(&path).map_err(|e| format!("删除录屏失败：{e}"))
 }
 
@@ -432,7 +469,7 @@ pub fn mcp_status(store: State<'_, Store>, server: State<'_, crate::mcp::McpServ
 /// Issue a new access token valid for the chosen duration. The plaintext is
 /// returned to the caller exactly once; only its hash is persisted.
 #[tauri::command]
-pub fn mcp_authorize(
+pub async fn mcp_authorize(
     app: tauri::AppHandle,
     store: State<'_, Store>,
     server: State<'_, crate::mcp::McpServer>,
@@ -449,12 +486,12 @@ pub fn mcp_authorize(
     view.mcp_token_hash = ssh_link_core::crypto::token_hash(&token);
     let port = view.mcp_port;
     let enabled = view.mcp_enabled;
-    store.save_settings(view).map_err(|e| e.to_string())?;
-    // Already switched on → pick the new port / restart right away.
+    // Already switched on → bind the (possibly new) port right away, before
+    // anything is saved, so a port that cannot be used changes nothing.
     if enabled {
-        server.stop();
-        server.start(app, port)?;
+        server.start(app, port).await?;
     }
+    store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(McpTokenIssued {
         status: mcp_snapshot(&store, &server),
         token,
@@ -463,21 +500,30 @@ pub fn mcp_authorize(
 
 /// Switch the MCP service on or off (independent of the access token).
 #[tauri::command]
-pub fn mcp_start(
+pub async fn mcp_start(
     app: tauri::AppHandle,
     store: State<'_, Store>,
     server: State<'_, crate::mcp::McpServer>,
     enabled: Option<bool>,
 ) -> Result<McpStatus, String> {
     let mut view = store.settings_view();
-    view.mcp_enabled = enabled.unwrap_or(true);
-    if view.mcp_enabled {
-        server.start(app, view.mcp_port)?;
+    let turn_on = enabled.unwrap_or(true);
+    // Bind first: an unusable port is reported and leaves the switch off.
+    if turn_on {
+        server.start(app, view.mcp_port).await?;
     } else {
         server.stop();
     }
+    view.mcp_enabled = turn_on;
     store.save_settings(view).map_err(|e| e.to_string())?;
     Ok(mcp_snapshot(&store, &server))
+}
+
+/// Deliver the user's decision on a command an AI client wants to run
+/// (see the `mcp:confirm` event). Unknown or expired requests return false.
+#[tauri::command]
+pub fn mcp_answer(server: State<'_, crate::mcp::McpServer>, id: String, approved: bool) -> bool {
+    server.confirmations.answer(&id, approved)
 }
 
 /// Switch the service off. The access token is left alone.
@@ -618,8 +664,11 @@ fn spawn_opener(url: &str) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     // CREATE_NO_WINDOW: the launcher must not flash a console window.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
+    // Not `cmd /C start`: that would hand `&`, `^` … inside the URL to a
+    // command interpreter. The shell API takes the URL as one argument.
+    std::process::Command::new("rundll32")
+        .arg("url.dll,FileProtocolHandler")
+        .arg(url)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()?;
     Ok(())
@@ -670,7 +719,9 @@ pub fn cli_install() -> Result<String, String> {
     std::fs::create_dir_all(&bin).map_err(|e| format!("创建目录失败：{e}"))?;
 
     let target = bin.join("ssh-link");
-    let script = format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", exe.display());
+    // The install path is the user's; quote it the way a shell expects.
+    let quoted = exe.display().to_string().replace('\'', "'\\''");
+    let script = format!("#!/bin/sh\nexec '{quoted}' \"$@\"\n");
     std::fs::write(&target, script).map_err(|e| format!("写入脚本失败：{e}"))?;
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("设置权限失败：{e}"))?;

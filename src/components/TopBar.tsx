@@ -11,6 +11,8 @@ export function TopBar() {
   const notices = useStore((s) => s.notices);
   const clearNotices = useStore((s) => s.clearNotices);
   const openRecordingPlayer = useStore((s) => s.openRecordingPlayer);
+  const hasMasterPassword = useStore((s) => s.hasMasterPassword);
+  const lockHosts = useStore((s) => s.lockHosts);
   const noticesPop = useAnchoredPopover<HTMLButtonElement>();
 
   return (
@@ -53,6 +55,15 @@ export function TopBar() {
         <button className="win-btn" title="播放录屏" onClick={() => openRecordingPlayer()}>
           <Icon name="play" size={13} />
         </button>
+        {hasMasterPassword && (
+          <button
+            className="win-btn"
+            title="锁定主机（需要重新输入主密码）"
+            onClick={() => void lockHosts()}
+          >
+            <Icon name="lock" size={14} />
+          </button>
+        )}
         <button className="win-btn" title="切换主题" onClick={toggleTheme}>
           <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
         </button>

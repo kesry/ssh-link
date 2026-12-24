@@ -30,8 +30,8 @@ export function LockScreen() {
   const submit = async () => {
     setError("");
     if (isSetup) {
-      if (password.trim().length < 4) {
-        setError("密码至少需要 4 个字符");
+      if (password.trim().length < 8) {
+        setError("密码至少需要 8 个字符");
         return;
       }
       if (password !== confirm) {
@@ -91,7 +91,7 @@ export function LockScreen() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void submit()}
-            placeholder={isSetup ? "至少 4 个字符" : "请输入主密码"}
+            placeholder={isSetup ? "至少 8 个字符" : "请输入主密码"}
             autoComplete="off"
           />
         </label>

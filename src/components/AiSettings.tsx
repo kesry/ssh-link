@@ -87,7 +87,14 @@ export function AiSettings() {
   /** Plaintext of the token just issued — cleared when the dialog closes. */
   const [issued, setIssued] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState(0);
-  const [ai, setAi] = useState<AiConfig>(() => loadAiConfig());
+  const [ai, setAi] = useState<AiConfig>({ enabled: false, endpoint: "", model: "", apiKey: "" });
+
+  // The settings (and the API key) live in the encrypted store, not localStorage.
+  useEffect(() => {
+    void loadAiConfig()
+      .then(setAi)
+      .catch(() => undefined);
+  }, []);
 
   const refresh = () => {
     void api.mcpStatus().then((s) => {
@@ -154,7 +161,9 @@ export function AiSettings() {
   const updateAi = (patch: Partial<AiConfig>) => {
     const next = { ...ai, ...patch };
     setAi(next);
-    saveAiConfig(next);
+    void saveAiConfig(next).catch((e) =>
+      themedAlert("AI 检测设置", `无法保存：${e instanceof Error ? e.message : String(e)}`),
+    );
   };
 
   const endpointUrl = `http://127.0.0.1:${status?.port || port}/mcp`;
@@ -306,7 +315,7 @@ export function AiSettings() {
         <input
           className="text-input"
           type="password"
-          placeholder="仅保存在本机，不会上传"
+          placeholder="加密保存在本机，仅用于调用上方接口"
           value={ai.apiKey}
           onChange={(e) => updateAi({ apiKey: e.target.value })}
           spellCheck={false}

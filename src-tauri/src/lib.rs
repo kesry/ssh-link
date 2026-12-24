@@ -29,6 +29,9 @@ pub fn run() {
             {
                 let path = legacy.join("hosts.json");
                 let _ = store.migrate_legacy_json(&path);
+                // Earlier releases left the plaintext original behind as
+                // `hosts.json.migrated`; drop it once the encrypted copy is good.
+                let _ = store.remove_migrated_plaintext_leftovers(&legacy);
             }
 
             // Also try the configured data folder (imports plaintext hosts.json
@@ -192,6 +195,10 @@ pub fn run() {
             commands::password_state,
             commands::set_password,
             commands::unlock_hosts,
+            commands::lock_hosts,
+            commands::get_ai_config,
+            commands::save_ai_config,
+            commands::mcp_answer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

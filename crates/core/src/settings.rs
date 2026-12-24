@@ -1,6 +1,6 @@
 //! Application settings, persisted to the config directory.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,9 +46,19 @@ pub struct Settings {
     /// SHA-256 of the current MCP access token (the token itself is never stored).
     #[serde(default)]
     pub mcp_token_hash: String,
-    /// Run dangerous-command detection for AI/MCP driven commands.
-    #[serde(default = "default_ai_guard")]
-    pub ai_guard: bool,
+    /// Whether the optional AI command screening is switched on.
+    #[serde(default)]
+    pub ai_enabled: bool,
+    /// OpenAI-compatible chat endpoint of the AI screening model.
+    #[serde(default)]
+    pub ai_endpoint: String,
+    /// Model name asked for at `ai_endpoint`.
+    #[serde(default)]
+    pub ai_model: String,
+    /// Base64 `nonce || ciphertext` of the AI API key, encrypted with the data
+    /// key. The plaintext only ever exists in memory.
+    #[serde(default)]
+    pub ai_api_key_enc: Option<String>,
     /// 是否写入诊断日志（数据目录下的 adb.log）。
     #[serde(default = "default_true")]
     pub log_enabled: bool,
@@ -86,8 +96,12 @@ pub struct SettingsView {
     /// SHA-256 of the current MCP access token (never sent as plaintext).
     #[serde(default)]
     pub mcp_token_hash: String,
-    #[serde(default = "default_ai_guard")]
-    pub ai_guard: bool,
+    #[serde(default)]
+    pub ai_enabled: bool,
+    #[serde(default)]
+    pub ai_endpoint: String,
+    #[serde(default)]
+    pub ai_model: String,
     /// 是否写入诊断日志。
     #[serde(default = "default_true")]
     pub log_enabled: bool,
@@ -113,7 +127,10 @@ impl Default for Settings {
             mcp_port: default_mcp_port(),
             mcp_authorized_until: 0,
             mcp_token_hash: String::new(),
-            ai_guard: default_ai_guard(),
+            ai_enabled: false,
+            ai_endpoint: String::new(),
+            ai_model: String::new(),
+            ai_api_key_enc: None,
             log_enabled: default_true(),
             log_level: default_log_level(),
         }
@@ -134,7 +151,9 @@ impl Default for SettingsView {
             mcp_port: default_mcp_port(),
             mcp_authorized_until: 0,
             mcp_token_hash: String::new(),
-            ai_guard: default_ai_guard(),
+            ai_enabled: false,
+            ai_endpoint: String::new(),
+            ai_model: String::new(),
             log_enabled: default_true(),
             log_level: default_log_level(),
         }
@@ -142,19 +161,38 @@ impl Default for SettingsView {
 }
 
 impl Settings {
-    pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+    /// Load settings from `path`.
+    ///
+    /// Returns the settings plus a flag saying whether a settings file is
+    /// still sitting on disk in an unusable state. A damaged file is moved
+    /// aside first (never overwritten: it may still hold the salt needed to
+    /// decrypt `hosts.enc`); when even moving it aside fails the flag is
+    /// `true` and callers must refuse to write a fresh file over it.
+    pub fn load(path: &Path) -> (Self, bool) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (Self::default(), false);
+            }
+            Err(e) => {
+                let damaged = preserve_damaged(path).is_err();
+                eprintln!("[settings] cannot read {}: {e}", path.display());
+                return (Self::default(), damaged);
+            }
+        };
+        match serde_json::from_str(&text) {
+            Ok(settings) => (settings, false),
+            Err(e) => {
+                let damaged = preserve_damaged(path).is_err();
+                eprintln!("[settings] invalid settings {}: {e}", path.display());
+                (Self::default(), damaged)
+            }
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(path, json).map_err(|e| e.to_string())
+        crate::fsio::write_atomic(path, json.as_bytes()).map_err(|e| e.to_string())
     }
 
     pub fn view(&self) -> SettingsView {
@@ -170,7 +208,9 @@ impl Settings {
             mcp_port: self.mcp_port,
             mcp_authorized_until: self.mcp_authorized_until,
             mcp_token_hash: self.mcp_token_hash.clone(),
-            ai_guard: self.ai_guard,
+            ai_enabled: self.ai_enabled,
+            ai_endpoint: self.ai_endpoint.clone(),
+            ai_model: self.ai_model.clone(),
             log_enabled: self.log_enabled,
             log_level: self.log_level.clone(),
         }
@@ -188,7 +228,9 @@ impl Settings {
         self.mcp_port = view.mcp_port;
         self.mcp_authorized_until = view.mcp_authorized_until;
         self.mcp_token_hash = view.mcp_token_hash.clone();
-        self.ai_guard = view.ai_guard;
+        self.ai_enabled = view.ai_enabled;
+        self.ai_endpoint = view.ai_endpoint.clone();
+        self.ai_model = view.ai_model.clone();
         self.log_enabled = view.log_enabled;
         self.log_level = view.log_level.clone();
     }
@@ -222,14 +264,103 @@ fn default_mcp_port() -> u16 {
     8642
 }
 
-fn default_ai_guard() -> bool {
-    true
-}
-
 fn default_true() -> bool {
     true
 }
 
 fn default_log_level() -> String {
     "info".to_string()
+}
+
+/// Move a damaged settings file aside so it is preserved for manual recovery.
+fn preserve_damaged(path: &Path) -> std::io::Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let backup = path.with_extension(format!("json.damaged-{stamp}"));
+    match std::fs::rename(path, &backup) {
+        Ok(()) => {
+            eprintln!("[settings] damaged file preserved as {}", backup.display());
+            Ok(backup)
+        }
+        Err(e) => {
+            eprintln!(
+                "[settings] damaged file could not be moved aside ({}): {e}",
+                path.display()
+            );
+            Err(e)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path() -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("ssh-link-settings-{}", uuid::Uuid::new_v4()))
+            .join("settings.json")
+    }
+
+    #[test]
+    fn missing_file_means_defaults_and_not_damaged() {
+        let path = temp_path();
+        let (settings, damaged) = Settings::load(&path);
+        assert!(!damaged);
+        assert_eq!(settings.mcp_port, default_mcp_port());
+    }
+
+    #[test]
+    fn damaged_file_is_preserved_instead_of_being_overwritten() {
+        let path = temp_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{ not json").unwrap();
+        let (settings, damaged) = Settings::load(&path);
+        // The file was moved aside, so later writes cannot destroy it.
+        assert!(!damaged);
+        assert!(!path.exists());
+        let preserved: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("settings.json.damaged-")
+            })
+            .collect();
+        assert_eq!(preserved.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(preserved[0].path()).unwrap(),
+            "{ not json"
+        );
+        assert_eq!(settings.mcp_port, default_mcp_port());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn round_trip_keeps_ai_fields_but_the_view_never_carries_the_key() {
+        let path = temp_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let settings = Settings {
+            ai_enabled: true,
+            ai_endpoint: "http://10.0.0.1:11434/v1".into(),
+            ai_model: "qwen".into(),
+            ai_api_key_enc: Some("secret-blob".into()),
+            ..Settings::default()
+        };
+        settings.save(&path).unwrap();
+        let (loaded, damaged) = Settings::load(&path);
+        assert!(!damaged);
+        assert_eq!(loaded.ai_endpoint, "http://10.0.0.1:11434/v1");
+        let view_json = serde_json::to_string(&loaded.view()).unwrap();
+        assert!(view_json.contains("aiEndpoint"));
+        assert!(!view_json.contains("secret-blob"));
+        // Applying the view back must not drop the encrypted key.
+        let mut again = loaded.clone();
+        again.apply_view(&loaded.view());
+        assert_eq!(again.ai_api_key_enc.as_deref(), Some("secret-blob"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 }

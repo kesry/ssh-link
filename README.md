@@ -98,13 +98,24 @@ pnpm build   # frontend typecheck + production build
 ## Security notes
 
 - Host profiles are stored in `hosts.enc` in the data directory, encrypted with
-  AES-256-GCM. Without a master password the key is kept in `settings.json`;
-  setting a master password derives the key from it with PBKDF2-HMAC-SHA256.
+  AES-256-GCM under a key derived from the master password (at least 8
+  characters, PBKDF2-HMAC-SHA256). Data files are written atomically and are
+  readable by their owner only; the lock button in the title bar asks for the
+  password again.
 - Server host keys are verified against the standard OpenSSH
   `~/.ssh/known_hosts`. The first connection records the key (TOFU) and shows
   its SHA-256 fingerprint; later connections must match it, otherwise the
   connection is rejected with both fingerprints. Stale entries can be removed
-  with `ssh-keygen -R host` (or `ssh-keygen -R '[host]:port'`).
+  with `ssh-keygen -R host` (or `ssh-keygen -R '[host]:port'`). Wildcard and
+  hashed entries and `@revoked` markers are honoured.
+- The built-in MCP server listens on 127.0.0.1 only and needs a token issued in
+  the settings. A command the rules call risky runs only after the user approves
+  it in a dialog inside ssh-link; the AI client has no parameter to approve
+  anything itself. The rules are a safety net, not a security boundary, and the
+  output redaction is best effort.
+- `ssh://` and `ssh-link://` links can be opened by any web page, so a link never
+  connects silently: ssh-link asks first and always shows the real `user@host`
+  in the tab, whatever label the link carries.
 - Credentials are never kept in the repository tree. CI reads its token from
   GitHub Actions secrets (`${{ secrets.github_token }}`); local git
   credentials live outside the workspace in the user's credential store

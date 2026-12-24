@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -252,6 +253,40 @@ async fn forward_dynamic(handle: SharedHandle, mut inbound: TcpStream) -> Result
         .peer_addr()
         .unwrap_or_else(|_| "127.0.0.1:0".parse().expect("valid addr"));
 
+    // The handshake is a few bytes; a client that stalls must not keep its
+    // task (and its "active connection" slot) alive forever.
+    let request =
+        tokio::time::timeout(SOCKS_HANDSHAKE_TIMEOUT, read_socks_request(&mut inbound)).await;
+    let (host, port) = match request {
+        Ok(Ok(request)) => request,
+        Ok(Err(e)) => return Err(e),
+        Err(_) => return Err("SOCKS 握手超时".to_string()),
+    };
+
+    match open_channel(&handle, &host, port, origin).await {
+        Ok(mut channel) => {
+            // Success reply with a dummy bound address.
+            inbound
+                .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+                .await
+                .map_err(|e| e.to_string())?;
+            pump(&mut inbound, &mut channel)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        Err(e) => {
+            // General failure.
+            let _ = inbound.write_all(&[5, 1, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+            Err(e)
+        }
+    }
+}
+
+/// Seconds a SOCKS client may take to send its greeting and request.
+const SOCKS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Read the SOCKS5 greeting and CONNECT request; returns the target.
+async fn read_socks_request(inbound: &mut TcpStream) -> Result<(String, u32), String> {
     // Greeting: VER, NMETHODS, METHODS…
     let mut head = [0u8; 2];
     inbound
@@ -328,24 +363,7 @@ async fn forward_dynamic(handle: SharedHandle, mut inbound: TcpStream) -> Result
         .await
         .map_err(|e| e.to_string())?;
     let port = u16::from_be_bytes(port_buf) as u32;
-
-    match open_channel(&handle, &host, port, origin).await {
-        Ok(mut channel) => {
-            // Success reply with a dummy bound address.
-            inbound
-                .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
-                .await
-                .map_err(|e| e.to_string())?;
-            pump(&mut inbound, &mut channel)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        Err(e) => {
-            // General failure.
-            let _ = inbound.write_all(&[5, 1, 0, 1, 0, 0, 0, 0, 0, 0]).await;
-            Err(e)
-        }
-    }
+    Ok((host, port))
 }
 
 #[cfg(test)]

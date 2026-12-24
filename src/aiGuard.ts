@@ -6,42 +6,64 @@
  * of the two verdicts wins. Any network/parse failure silently falls back to
  * the rule verdict so the UI never blocks on a flaky model.
  */
+import { api } from "./api";
 import { ruleAnalyze, type RiskLevel, type RiskResult } from "./rules";
 import { redact } from "./redact";
+import type { AiConfig } from "./types";
 
-export interface AiConfig {
-  enabled: boolean;
-  endpoint: string;
-  model: string;
-  apiKey: string;
-}
+export type { AiConfig };
 
-const AI_KEY = "ssh-link-ai";
+/** Where releases before 0.3.11 kept the settings, API key included, in
+ *  plaintext. It is moved to the encrypted store on first use. */
+const LEGACY_KEY = "ssh-link-ai";
+
+const NO_AI: AiConfig = { enabled: false, endpoint: "", model: "", apiKey: "" };
 
 const RANK: Record<RiskLevel, number> = { safe: 0, confirm: 1, block: 2 };
 
-export function loadAiConfig(): AiConfig {
+/**
+ * Load the AI settings. While the hosts are locked (or when the backend is
+ * unavailable) the key cannot be read, so the model counts as not configured.
+ */
+export async function loadAiConfig(): Promise<AiConfig> {
+  let cfg: AiConfig;
   try {
-    const raw = localStorage.getItem(AI_KEY);
-    if (!raw) return { enabled: false, endpoint: "", model: "", apiKey: "" };
-    const v = JSON.parse(raw) as Partial<AiConfig>;
-    return {
-      enabled: Boolean(v.enabled),
-      endpoint: String(v.endpoint ?? ""),
-      model: String(v.model ?? ""),
-      apiKey: String(v.apiKey ?? ""),
-    };
+    cfg = await api.getAiConfig();
   } catch {
-    return { enabled: false, endpoint: "", model: "", apiKey: "" };
+    return { ...NO_AI };
   }
+  // One-time move of a configuration saved by an older release.
+  if (!cfg.endpoint) {
+    try {
+      const raw = localStorage.getItem(LEGACY_KEY);
+      if (raw) {
+        const v = JSON.parse(raw) as Partial<AiConfig>;
+        const legacy: AiConfig = {
+          enabled: Boolean(v.enabled),
+          endpoint: String(v.endpoint ?? ""),
+          model: String(v.model ?? ""),
+          apiKey: String(v.apiKey ?? ""),
+        };
+        if (legacy.endpoint) {
+          await api.saveAiConfig(legacy);
+          localStorage.removeItem(LEGACY_KEY);
+          return legacy;
+        }
+      }
+    } catch {
+      /* keep the stored settings */
+    }
+  }
+  return cfg;
 }
 
-export function saveAiConfig(cfg: AiConfig): void {
-  localStorage.setItem(AI_KEY, JSON.stringify(cfg));
+export async function saveAiConfig(cfg: AiConfig): Promise<void> {
+  await api.saveAiConfig(cfg);
+  localStorage.removeItem(LEGACY_KEY);
 }
 
 /** Whether an AI model is configured well enough to be consulted. */
-export function aiConfigured(cfg = loadAiConfig()): boolean {
+export function aiConfigured(cfg: AiConfig): boolean {
   return Boolean(cfg.enabled && cfg.endpoint.trim() && cfg.model.trim());
 }
 
@@ -107,7 +129,7 @@ export async function analyzeCommand(cmd: string): Promise<RiskResult> {
   // A hard block is final — no model gets to downgrade it.
   if (rule.level === "block") return rule;
 
-  const cfg = loadAiConfig();
+  const cfg = await loadAiConfig();
   if (!aiConfigured(cfg)) return rule;
 
   const ai = await aiAnalyze(cmd, cfg);

@@ -30,7 +30,9 @@ export async function guardCommands(cmds: string[]): Promise<GuardOutcome> {
   // approved, so the pending list was empty).
   if (list.length === 0) return { proceed: true, cancelled: false };
 
-  let needsConfirm: { cmd: string; reason: string } | null = null;
+  // Every command that needs a confirmation is listed in the dialog: approving
+  // one line must not silently approve the others.
+  const needsConfirm: { cmd: string; reason: string }[] = [];
 
   for (const cmd of list) {
     const risk = await analyzeCommand(cmd);
@@ -42,13 +44,15 @@ export async function guardCommands(cmds: string[]): Promise<GuardOutcome> {
       );
       return { proceed: false, cancelled: true };
     }
-    if (!needsConfirm) needsConfirm = { cmd, reason: risk.reason };
+    needsConfirm.push({ cmd, reason: risk.reason });
   }
 
-  if (needsConfirm) {
+  if (needsConfirm.length > 0) {
+    const reasons = [...new Set(needsConfirm.map((c) => c.reason))].join("\n");
+    const listed = needsConfirm.map((c) => `  ${c.cmd}`).join("\n");
     const ok = await themedConfirm(
       "危险命令确认",
-      `命令：${needsConfirm.cmd}\n\n${needsConfirm.reason}\n\n确定要执行吗？`,
+      `命令：\n${listed}\n\n${reasons}\n\n确定要执行这 ${needsConfirm.length} 条命令吗？`,
     );
     if (!ok) return { proceed: false, cancelled: true };
   }
