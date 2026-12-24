@@ -93,10 +93,14 @@ pub fn run() {
             // Restore the MCP service switch from the previous session.
             if app.state::<Store>().settings_view().mcp_enabled {
                 let port = app.state::<Store>().settings_view().mcp_port;
-                let server = app.state::<mcp::McpServer>();
-                if let Err(e) = server.start(app.app_handle().clone(), port) {
-                    eprintln!("[mcp] autostart failed: {e}");
-                }
+                let handle = app.app_handle().clone();
+                // Binding the port is asynchronous; do it off the setup thread.
+                tauri::async_runtime::spawn(async move {
+                    let server = handle.state::<mcp::McpServer>();
+                    if let Err(e) = server.start(handle.clone(), port).await {
+                        eprintln!("[mcp] autostart failed: {e}");
+                    }
+                });
             }
 
             // USB hot-plug bridge: fires when a serial adapter or Android device
