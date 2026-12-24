@@ -3,6 +3,7 @@ import {
   onAdbDevices,
   onQuickConnect,
   onSessionExit,
+  onSessionNotice,
   onSessionStatus,
   onSessionCwd,
   onUsbChanged,
@@ -167,6 +168,9 @@ export default function App() {
     onSessionCwd((id, cwd) => {
       if (disposed || id !== useStore.getState().activeId) return;
       useStore.getState().navigate(cwd);
+    }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
+    onSessionNotice((text) => {
+      if (!disposed) useStore.getState().pushNotice(text);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     return () => {
       disposed = true;

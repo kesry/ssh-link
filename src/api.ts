@@ -120,6 +120,11 @@ export function onSessionCwd(cb: (id: string, cwd: string) => void): Promise<Unl
   );
 }
 
+/** User-visible notices emitted while a session is being established. */
+export function onSessionNotice(cb: (text: string) => void): Promise<UnlistenFn> {
+  return listen<{ text: string }>("session:notice", (e) => cb(e.payload.text));
+}
+
 /** Push-based ADB device list (the core watches the adb server socket). */
 export function onAdbDevices(cb: (devices: AdbDevice[]) => void): Promise<UnlistenFn> {
   return listen<AdbDevice[]>("adb:devices", (e) => cb(e.payload ?? []));

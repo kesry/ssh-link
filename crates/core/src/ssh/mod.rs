@@ -4,7 +4,8 @@
 //! draining its [`russh::Channel`] read half, while SFTP and metric commands
 //! open their own short-lived channels from the shared connection handle.
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
 use tokio::sync::{mpsc, Mutex};
@@ -17,24 +18,54 @@ use russh_sftp::client::SftpSession;
 use crate::models::{AuthMethod, FileEntry, HostConfig, Metrics, SessionStatus};
 use crate::session::SessionEvent;
 
+mod known_hosts;
+
 /// Shared, lazily-populated connection handle. `Handle` is `Send` but not
 /// `Sync`, so it lives behind an async mutex.
 pub type SharedHandle = Arc<Mutex<client::Handle<ClientHandler>>>;
 
 /// A client [`Handler`]. Only the server-key check is customised; channel data
 /// is consumed through each channel's own read half.
-pub struct ClientHandler;
+pub struct ClientHandler {
+    host: String,
+    port: u16,
+    known_hosts_path: PathBuf,
+    /// Verification failure detail, read back after `client::connect` fails.
+    failure: Arc<StdMutex<Option<String>>>,
+    /// First-use TOFU notice, forwarded to the UI after a successful connect.
+    notice: Arc<StdMutex<Option<String>>>,
+}
 
 impl Handler for ClientHandler {
     type Error = russh::Error;
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &PublicKeyOrCertificate,
+        server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        // TODO(security): known_hosts verification. Accept after the KEX
-        // signature check for the first release.
-        Ok(true)
+        let key = server_public_key.public_key();
+        match known_hosts::verify_host_key(&self.host, self.port, &key, &self.known_hosts_path) {
+            Ok(known_hosts::HostKeyStatus::Known) => Ok(true),
+            Ok(known_hosts::HostKeyStatus::Learned { fingerprint }) => {
+                let text = format!(
+                    "首次连接 {}:{}，已记录主机密钥指纹 {} 到 {}",
+                    self.host,
+                    self.port,
+                    fingerprint,
+                    self.known_hosts_path.display()
+                );
+                if let Ok(mut slot) = self.notice.lock() {
+                    *slot = Some(text);
+                }
+                Ok(true)
+            }
+            Err(message) => {
+                if let Ok(mut slot) = self.failure.lock() {
+                    *slot = Some(message);
+                }
+                Ok(false)
+            }
+        }
     }
 }
 
@@ -57,10 +88,27 @@ pub async fn connect_and_shell(
         ..Config::default()
     };
 
+    let known_hosts_path = known_hosts::default_known_hosts_path()?;
+    let failure: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(None));
+    let notice: Arc<StdMutex<Option<String>>> = Arc::new(StdMutex::new(None));
+    let handler = ClientHandler {
+        host: host.host.clone(),
+        port: host.port,
+        known_hosts_path,
+        failure: failure.clone(),
+        notice: notice.clone(),
+    };
     let addr = (host.host.as_str(), host.port);
-    let mut handle = client::connect(Arc::new(config), addr, ClientHandler)
-        .await
-        .map_err(|e| format!("connect failed: {e}"))?;
+    let mut handle = match client::connect(Arc::new(config), addr, handler).await {
+        Ok(handle) => handle,
+        Err(e) => {
+            let detail = failure.lock().ok().and_then(|slot| slot.clone());
+            return Err(detail.unwrap_or_else(|| format!("connect failed: {e}")));
+        }
+    };
+    if let Some(text) = notice.lock().ok().and_then(|slot| slot.clone()) {
+        let _ = events.send(SessionEvent::Notice { text });
+    }
 
     authenticate(&mut handle, host).await?;
 

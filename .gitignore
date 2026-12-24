@@ -25,7 +25,6 @@ rustc-ice-*.txt
 #.idea/
 
 # ---- Secrets: never commit credentials / tokens ----
-security/
 *.pem
 *.key
 id_rsa

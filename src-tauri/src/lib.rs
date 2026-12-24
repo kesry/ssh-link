@@ -80,6 +80,9 @@ pub fn run() {
                         SessionEvent::Cwd { id, cwd } => {
                             let _ = handle.emit("session:cwd", serde_json::json!({ "id": id, "cwd": cwd }));
                         }
+                        SessionEvent::Notice { text } => {
+                            let _ = handle.emit("session:notice", serde_json::json!({ "text": text }));
+                        }
                     }
                 }
             });

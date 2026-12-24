@@ -34,6 +34,11 @@ pub enum SessionEvent {
         id: String,
         cwd: String,
     },
+    /// User-visible notice produced while establishing a session (for example
+    /// a first-use host key being recorded in `known_hosts`).
+    Notice {
+        text: String,
+    },
 }
 
 /// Cloneable handle to the session registry.

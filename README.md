@@ -97,14 +97,18 @@ pnpm build   # frontend typecheck + production build
 
 ## Security notes
 
-- Host profiles are stored as JSON in the OS application-data directory.
-  Passwords saved in a profile are stored in that file; use a keyring-backed
-  store for production hardening (planned).
-- Server host keys are accepted on first connect (TOFU) but not yet pinned in a
-  `known_hosts` file — pinning is the planned follow-up.
-- The repository secret (`security/github_token`) is **never** committed; it is
-  ignored via `.gitignore`. CI references the token only by name
-  (`${{ secrets.github_token }}`).
+- Host profiles are stored in `hosts.enc` in the data directory, encrypted with
+  AES-256-GCM. Without a master password the key is kept in `settings.json`;
+  setting a master password derives the key from it with PBKDF2-HMAC-SHA256.
+- Server host keys are verified against the standard OpenSSH
+  `~/.ssh/known_hosts`. The first connection records the key (TOFU) and shows
+  its SHA-256 fingerprint; later connections must match it, otherwise the
+  connection is rejected with both fingerprints. Stale entries can be removed
+  with `ssh-keygen -R host` (or `ssh-keygen -R '[host]:port'`).
+- Credentials are never kept in the repository tree. CI reads its token from
+  GitHub Actions secrets (`${{ secrets.github_token }}`); local git
+  credentials live outside the workspace in the user's credential store
+  (`~/.git-credentials`, mode 0600).
 
 ## License
 
