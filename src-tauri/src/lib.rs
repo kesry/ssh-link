@@ -31,7 +31,7 @@ pub fn run() {
                 let _ = store.migrate_legacy_json(&path);
                 // Earlier releases left the plaintext original behind as
                 // `hosts.json.migrated`; drop it once the encrypted copy is good.
-                let _ = store.remove_migrated_plaintext_leftovers(&legacy);
+                store.remove_migrated_plaintext_leftovers(&legacy);
             }
 
             // Also try the configured data folder (imports plaintext hosts.json
