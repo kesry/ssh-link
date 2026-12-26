@@ -346,14 +346,167 @@ pub async fn sftp_read(handle: &SharedHandle, path: &str) -> Result<Vec<u8>, Str
     Ok(data)
 }
 
+/// Stream a remote file to `local_path`.
+///
+/// Unlike [`sftp_read`], the file is copied in small chunks straight to disk:
+/// neither the backend nor the webview ever holds the whole file in memory.
+/// The local file is written under a temporary name and renamed at the end,
+/// so an interrupted download never truncates an existing local file.
+pub async fn sftp_download(
+    handle: &SharedHandle,
+    path: &str,
+    local_path: &str,
+) -> Result<(), String> {
+    use tokio::io::AsyncReadExt;
+    let sftp = open_sftp(handle).await?;
+    let mut remote = match sftp.open(path).await {
+        Ok(file) => file,
+        Err(e) => {
+            let _ = sftp.close().await;
+            return Err(format!("打开远端文件失败：{e}"));
+        }
+    };
+    let temp = format!(
+        "{local_path}.ssh-link-part-{}",
+        uuid::Uuid::new_v4().simple()
+    );
+    let result = async {
+        let mut local =
+            std::fs::File::create(&temp).map_err(|e| format!("创建本地文件失败：{e}"))?;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = remote
+                .read(&mut buf)
+                .await
+                .map_err(|e| format!("读取远端文件失败：{e}"))?;
+            if n == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut local, &buf[..n])
+                .map_err(|e| format!("写入本地文件失败：{e}"))?;
+        }
+        std::io::Write::flush(&mut local).map_err(|e| format!("写入本地文件失败：{e}"))?;
+        drop(local);
+        std::fs::rename(&temp, local_path).map_err(|e| format!("保存文件失败：{e}"))?;
+        Ok(())
+    }
+    .await;
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    drop(remote);
+    let _ = sftp.close().await;
+    result
+}
+
 /// Upload a file to the remote host over SFTP.
 pub async fn sftp_write(handle: &SharedHandle, path: &str, data: &[u8]) -> Result<(), String> {
+    let mut target = upload_begin(handle, path).await?;
+    if let Err(e) = upload_chunk(&mut target, data).await {
+        upload_abort(target).await;
+        return Err(e);
+    }
+    upload_finish(target).await
+}
+
+/// One in-progress upload.
+///
+/// The bytes go to a temporary file beside the destination and are renamed
+/// into place only after the last chunk arrived. A failed or interrupted
+/// upload therefore never truncates an existing remote file.
+pub struct UploadTarget {
+    sftp: SftpSession,
+    file: Option<russh_sftp::client::fs::File>,
+    temp_path: String,
+    final_path: String,
+}
+
+fn upload_temp_path(path: &str) -> String {
+    let (dir, name) = match path.rfind('/') {
+        Some(i) => (&path[..=i], &path[i + 1..]),
+        None => ("", path),
+    };
+    let short: String = name.chars().take(80).collect();
+    format!(
+        "{dir}.{short}.ssh-link-part-{}",
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// Start an upload: create the temporary file and keep the SFTP session open.
+pub async fn upload_begin(handle: &SharedHandle, path: &str) -> Result<UploadTarget, String> {
+    if path.trim().is_empty() {
+        return Err("远端路径为空".to_string());
+    }
     let sftp = open_sftp(handle).await?;
-    sftp.write(path, data)
+    let temp_path = upload_temp_path(path);
+    let file = match sftp.create(temp_path.as_str()).await {
+        Ok(file) => file,
+        Err(e) => {
+            let _ = sftp.close().await;
+            return Err(format!("创建临时文件失败：{e}"));
+        }
+    };
+    Ok(UploadTarget {
+        sftp,
+        file: Some(file),
+        temp_path,
+        final_path: path.to_string(),
+    })
+}
+
+/// Append one chunk to an upload.
+pub async fn upload_chunk(target: &mut UploadTarget, data: &[u8]) -> Result<(), String> {
+    use tokio::io::AsyncWriteExt;
+    let Some(file) = target.file.as_mut() else {
+        return Err("上传已结束".to_string());
+    };
+    file.write_all(data)
         .await
-        .map_err(|e| format!("write({path}) failed: {e}"))?;
-    let _ = sftp.close().await;
-    Ok(())
+        .map_err(|e| format!("写入失败：{e}"))
+}
+
+/// Flush, close and move the temporary file onto its final name.
+pub async fn upload_finish(mut target: UploadTarget) -> Result<(), String> {
+    let Some(file) = target.file.take() else {
+        return Err("上传已结束".to_string());
+    };
+    if let Err(e) = file.close().await {
+        let _ = target.sftp.remove_file(target.temp_path.as_str()).await;
+        let _ = target.sftp.close().await;
+        return Err(format!("写入未完成：{e}"));
+    }
+    let replaced = match target
+        .sftp
+        .posix_rename(target.temp_path.as_str(), target.final_path.as_str())
+        .await
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            // Server without posix-rename: remove the old file first.
+            let _ = target.sftp.remove_file(target.final_path.as_str()).await;
+            target
+                .sftp
+                .rename(target.temp_path.as_str(), target.final_path.as_str())
+                .await
+                .map_err(|e| format!("重命名文件失败：{e}"))
+        }
+        Err(e) => Err(format!("替换文件失败：{e}")),
+    };
+    if replaced.is_err() {
+        let _ = target.sftp.remove_file(target.temp_path.as_str()).await;
+    }
+    let _ = target.sftp.close().await;
+    replaced
+}
+
+/// Drop an upload and remove its temporary file.
+pub async fn upload_abort(mut target: UploadTarget) {
+    if let Some(file) = target.file.take() {
+        let _ = file.close().await;
+    }
+    let _ = target.sftp.remove_file(target.temp_path.as_str()).await;
+    let _ = target.sftp.close().await;
 }
 
 /// Delete a remote file or directory.

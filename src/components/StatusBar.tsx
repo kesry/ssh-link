@@ -63,6 +63,7 @@ export function StatusBar({
               <span className="xfer-icon">{transfer.active ? "⬆" : "✓"}</span>
               <span>
                 {transfer.label} {transfer.done}/{transfer.total}
+                {transfer.detail ? ` · ${transfer.detail}` : ""}
               </span>
               <span className="xfer-bar">
                 <span className="xfer-fill" style={{ width: `${pct}%` }} />

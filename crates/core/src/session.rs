@@ -50,6 +50,13 @@ pub struct SessionManager {
 struct ManagerInner {
     sessions: Mutex<HashMap<String, SessionEntry>>,
     events_tx: mpsc::UnboundedSender<SessionEvent>,
+    /// In-progress chunked uploads, keyed by upload id.
+    uploads: AsyncMutex<HashMap<String, UploadEntry>>,
+}
+
+struct UploadEntry {
+    session_id: String,
+    target: ssh::UploadTarget,
 }
 
 struct SessionEntry {
@@ -80,6 +87,7 @@ impl SessionManager {
             inner: Arc::new(ManagerInner {
                 sessions: Mutex::new(HashMap::new()),
                 events_tx,
+                uploads: AsyncMutex::new(HashMap::new()),
             }),
         }
     }
@@ -183,6 +191,7 @@ impl SessionManager {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&id);
+            abort_uploads(&inner, &id).await;
         };
 
         (info, SessionTask { fut: Box::pin(fut) })
@@ -215,6 +224,11 @@ impl SessionManager {
     /// Close a session: dropping the senders tells the session task to tear down.
     pub fn close(&self, id: &str) {
         self.lock().remove(id);
+        let inner = self.inner.clone();
+        let session_id = id.to_string();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move { abort_uploads(&inner, &session_id).await });
+        }
         let _ = self.events().send(SessionEvent::Status {
             id: id.to_string(),
             status: SessionStatus::Closed,
@@ -258,6 +272,16 @@ impl SessionManager {
         ssh::sftp_write(&handle, path, &data).await
     }
 
+    pub async fn sftp_download(
+        &self,
+        id: &str,
+        path: &str,
+        local_path: &str,
+    ) -> Result<(), String> {
+        let handle = self.handle_for(id)?;
+        ssh::sftp_download(&handle, path, local_path).await
+    }
+
     pub async fn sftp_delete(&self, id: &str, path: &str, is_dir: bool) -> Result<(), String> {
         let handle = self.handle_for(id)?;
         ssh::sftp_delete(&handle, path, is_dir).await
@@ -271,6 +295,47 @@ impl SessionManager {
     pub async fn sftp_mkdir(&self, id: &str, path: &str) -> Result<(), String> {
         let handle = self.handle_for(id)?;
         ssh::sftp_mkdir(&handle, path).await
+    }
+
+    /// Start a chunked upload to `path`. Returns the upload id.
+    pub async fn upload_begin(&self, id: &str, path: &str) -> Result<String, String> {
+        let handle = self.handle_for(id)?;
+        let target = ssh::upload_begin(&handle, path).await?;
+        let upload_id = Uuid::new_v4().to_string();
+        self.inner.uploads.lock().await.insert(
+            upload_id.clone(),
+            UploadEntry {
+                session_id: id.to_string(),
+                target,
+            },
+        );
+        Ok(upload_id)
+    }
+
+    pub async fn upload_chunk(&self, upload_id: &str, data: Vec<u8>) -> Result<(), String> {
+        let mut uploads = self.inner.uploads.lock().await;
+        let entry = uploads
+            .get_mut(upload_id)
+            .ok_or_else(|| "上传会话不存在或已结束".to_string())?;
+        ssh::upload_chunk(&mut entry.target, &data).await
+    }
+
+    pub async fn upload_finish(&self, upload_id: &str) -> Result<(), String> {
+        let entry = self
+            .inner
+            .uploads
+            .lock()
+            .await
+            .remove(upload_id)
+            .ok_or_else(|| "上传会话不存在或已结束".to_string())?;
+        ssh::upload_finish(entry.target).await
+    }
+
+    pub async fn upload_abort(&self, upload_id: &str) {
+        let entry = self.inner.uploads.lock().await.remove(upload_id);
+        if let Some(entry) = entry {
+            ssh::upload_abort(entry.target).await;
+        }
     }
 
     pub async fn metrics(&self, id: &str) -> Result<Metrics, String> {
@@ -299,5 +364,23 @@ impl SessionManager {
 
     fn events(&self) -> &mpsc::UnboundedSender<SessionEvent> {
         &self.inner.events_tx
+    }
+}
+
+/// Abort every upload started on `session_id` (its temporary files are removed).
+async fn abort_uploads(inner: &ManagerInner, session_id: &str) {
+    let targets: Vec<ssh::UploadTarget> = {
+        let mut uploads = inner.uploads.lock().await;
+        let keys: Vec<String> = uploads
+            .iter()
+            .filter(|(_, entry)| entry.session_id == session_id)
+            .map(|(key, _)| key.clone())
+            .collect();
+        keys.into_iter()
+            .filter_map(|key| uploads.remove(&key).map(|entry| entry.target))
+            .collect()
+    };
+    for target in targets {
+        ssh::upload_abort(target).await;
     }
 }

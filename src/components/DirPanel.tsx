@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { useStore } from "../store";
 import { themedAlert, themedConfirm, themedPrompt } from "../dialog";
@@ -11,6 +12,19 @@ interface MenuState {
   x: number;
   y: number;
   entry: FileEntry | null;
+}
+
+/** Bytes per upload chunk: large enough for few round trips, small enough to
+ *  keep memory flat and the IPC payload well under any limit. */
+const UPLOAD_CHUNK = 2 * 1024 * 1024;
+
+/** Base64-encode bytes without blowing the call stack on big buffers. */
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
 }
 
 export function DirPanel() {
@@ -68,6 +82,19 @@ export function DirPanel() {
   const uploadEntries = async (files: File[], base: string, label: string) => {
     if (!activeId || files.length === 0) return;
     const total = files.length;
+    const totalBytes = files.reduce((n, f) => n + f.size, 0);
+    let bytesDone = 0;
+    const showProgress = (doneFiles: number) =>
+      setTransfer({
+        active: true,
+        label,
+        done: doneFiles,
+        total,
+        detail:
+          totalBytes > 0
+            ? `${formatBytes(bytesDone)} / ${formatBytes(totalBytes)}`
+            : undefined,
+      });
     setTransfer({ active: true, label, done: 0, total });
     try {
       let done = 0;
@@ -76,16 +103,34 @@ export function DirPanel() {
           (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
         const relDir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
         if (relDir) await ensureDirs(base, relDir);
-        const buf = new Uint8Array(await file.arrayBuffer());
-        let bin = "";
-        for (let i = 0; i < buf.length; i += 0x8000) {
-          bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        // Large files are streamed in chunks: neither the webview nor the
+        // backend ever holds the whole file in memory, and the remote file is
+        // only replaced after the last chunk arrived.
+        const uploadId = await api.sftpUploadBegin(activeId, `${base}/${rel}`);
+        try {
+          let offset = 0;
+          while (offset < file.size) {
+            const end = Math.min(offset + UPLOAD_CHUNK, file.size);
+            const bytes = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+            await api.sftpUploadChunk(uploadId, bytesToBase64(bytes));
+            bytesDone += bytes.length;
+            offset = end;
+            showProgress(done);
+          }
+          await api.sftpUploadFinish(uploadId);
+        } catch (e) {
+          await api.sftpUploadAbort(uploadId).catch(() => undefined);
+          throw e;
         }
-        await api.sftpWrite(activeId, `${base}/${rel}`, btoa(bin));
         done += 1;
-        setTransfer({ active: true, label, done, total });
+        showProgress(done);
       }
       await refreshDir();
+    } catch (e) {
+      await themedAlert(
+        "上传失败",
+        `${label}失败：${e instanceof Error ? e.message : String(e)}`,
+      );
     } finally {
       setTransfer({ active: false, label, done: total, total });
       window.setTimeout(() => setTransfer(null), 2500);
@@ -94,14 +139,28 @@ export function DirPanel() {
 
   const download = async (entry: FileEntry) => {
     if (!activeId) return;
-    const b64 = await api.sftpRead(activeId, entry.path);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes]));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = entry.name;
-    a.click();
-    URL.revokeObjectURL(url);
+    // Streamed straight to a local file: large files are never buffered in
+    // the webview or sent through the IPC layer.
+    let local: string | null = null;
+    try {
+      local = await save({ defaultPath: entry.name, title: "保存到本地" });
+    } catch (e) {
+      await themedAlert("下载失败", `无法打开保存对话框：${String(e)}`);
+      return;
+    }
+    if (!local) return;
+    setTransfer({ active: true, label: "下载", done: 0, total: 0, detail: entry.name });
+    try {
+      await api.sftpDownload(activeId, entry.path, local);
+    } catch (e) {
+      await themedAlert(
+        "下载失败",
+        `${entry.name} 下载失败：${e instanceof Error ? e.message : String(e)}`,
+      );
+    } finally {
+      setTransfer({ active: false, label: "下载", done: 1, total: 1 });
+      window.setTimeout(() => setTransfer(null), 2500);
+    }
   };
 
   const createFile = async () => {

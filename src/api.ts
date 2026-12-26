@@ -49,6 +49,18 @@ export const api = {
   sftpRead: (id: string, path: string) => invoke<string>("sftp_read", { id, path }),
   sftpWrite: (id: string, path: string, data: string) =>
     invoke<void>("sftp_write", { id, path, data }),
+  /** Stream a remote file straight to a local path. */
+  sftpDownload: (id: string, path: string, localPath: string) =>
+    invoke<void>("sftp_download", { id, path, localPath }),
+  /** Chunked upload: begin → chunk* → finish (or abort on failure). */
+  sftpUploadBegin: (id: string, path: string) =>
+    invoke<string>("sftp_upload_begin", { id, path }),
+  sftpUploadChunk: (uploadId: string, data: string) =>
+    invoke<void>("sftp_upload_chunk", { uploadId, data }),
+  sftpUploadFinish: (uploadId: string) =>
+    invoke<void>("sftp_upload_finish", { uploadId }),
+  sftpUploadAbort: (uploadId: string) =>
+    invoke<void>("sftp_upload_abort", { uploadId }),
   sftpDelete: (id: string, path: string, isDir: boolean) =>
     invoke<void>("sftp_delete", { id, path, isDir }),
   sftpRename: (id: string, from: string, to: string) =>

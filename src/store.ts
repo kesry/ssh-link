@@ -32,6 +32,8 @@ export interface TransferState {
   label: string;
   done: number;
   total: number;
+  /** Optional extra text, e.g. "12 MB / 400 MB". */
+  detail?: string;
 }
 
 interface ConnectionForm {

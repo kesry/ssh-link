@@ -256,6 +256,50 @@ pub async fn sftp_write(
 }
 
 #[tauri::command]
+pub async fn sftp_download(
+    manager: State<'_, SessionManager>,
+    id: String,
+    path: String,
+    local_path: String,
+) -> Result<(), String> {
+    manager.sftp_download(&id, &path, &local_path).await
+}
+
+/// Start a chunked upload. Large files are sent in pieces so neither the
+/// webview IPC nor the backend ever holds the whole file in memory.
+#[tauri::command]
+pub async fn sftp_upload_begin(
+    manager: State<'_, SessionManager>,
+    id: String,
+    path: String,
+) -> Result<String, String> {
+    manager.upload_begin(&id, &path).await
+}
+
+#[tauri::command]
+pub async fn sftp_upload_chunk(
+    manager: State<'_, SessionManager>,
+    upload_id: String,
+    data: String,
+) -> Result<(), String> {
+    let bytes = BASE64.decode(&data).map_err(|e| e.to_string())?;
+    manager.upload_chunk(&upload_id, bytes).await
+}
+
+#[tauri::command]
+pub async fn sftp_upload_finish(
+    manager: State<'_, SessionManager>,
+    upload_id: String,
+) -> Result<(), String> {
+    manager.upload_finish(&upload_id).await
+}
+
+#[tauri::command]
+pub async fn sftp_upload_abort(manager: State<'_, SessionManager>, upload_id: String) {
+    manager.upload_abort(&upload_id).await;
+}
+
+#[tauri::command]
 pub async fn sftp_delete(
     manager: State<'_, SessionManager>,
     id: String,
