@@ -347,6 +347,59 @@ pub fn parse_args(args: &[String]) -> Option<QuickConnect> {
     req.finish()
 }
 
+/// Holds the most recent deep-link request.
+///
+/// A `ssh://` URL can arrive before the webview has subscribed to events, so we
+/// stash it here and let the frontend pull it once during startup.
+#[derive(Default, Clone)]
+pub struct QuickState(pub std::sync::Arc<std::sync::Mutex<Option<QuickConnect>>>);
+
+impl QuickState {
+    pub fn store(&self, req: QuickConnect) {
+        if let Ok(mut guard) = self.0.lock() {
+            *guard = Some(req);
+        }
+    }
+
+    /// Take the pending request (clearing it so it only opens once).
+    pub fn take(&self) -> Option<QuickConnect> {
+        self.0.lock().ok().and_then(|mut guard| guard.take())
+    }
+}
+
+impl QuickConnect {
+    /// Build an in-memory host profile for this request.
+    ///
+    /// The returned profile is only used to spawn the session; it is never handed
+    /// to the store, so quick connections leave no trace on disk.
+    pub fn to_host_config(&self) -> ssh_link_core::HostConfig {
+        use ssh_link_core::{AuthMethod, ConnectionKind, HostConfig};
+        // `-i` wins over a password: that is what the user asked for.
+        let auth = match (&self.key_path, &self.password) {
+            (Some(key_path), _) => AuthMethod::PrivateKey {
+                key_path: key_path.clone(),
+                passphrase: None,
+            },
+            (None, Some(password)) => AuthMethod::Password {
+                password: password.clone(),
+            },
+            (None, None) => AuthMethod::Agent,
+        };
+        HostConfig {
+            id: format!("quick-{}", uuid::Uuid::new_v4()),
+            name: self.display_name(),
+            kind: ConnectionKind::Ssh,
+            host: self.host.clone(),
+            port: self.port,
+            username: self.username.clone(),
+            auth,
+            terminal: self.terminal.clone(),
+            keepalive_interval: 30,
+            ..Default::default()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,58 +507,5 @@ mod tests {
         assert_eq!(req.port, 22);
         assert_eq!(req.username, "root");
         assert_eq!(req.terminal, "xterm-256color");
-    }
-}
-
-/// Holds the most recent deep-link request.
-///
-/// A `ssh://` URL can arrive before the webview has subscribed to events, so we
-/// stash it here and let the frontend pull it once during startup.
-#[derive(Default, Clone)]
-pub struct QuickState(pub std::sync::Arc<std::sync::Mutex<Option<QuickConnect>>>);
-
-impl QuickState {
-    pub fn store(&self, req: QuickConnect) {
-        if let Ok(mut guard) = self.0.lock() {
-            *guard = Some(req);
-        }
-    }
-
-    /// Take the pending request (clearing it so it only opens once).
-    pub fn take(&self) -> Option<QuickConnect> {
-        self.0.lock().ok().and_then(|mut guard| guard.take())
-    }
-}
-
-impl QuickConnect {
-    /// Build an in-memory host profile for this request.
-    ///
-    /// The returned profile is only used to spawn the session; it is never handed
-    /// to the store, so quick connections leave no trace on disk.
-    pub fn to_host_config(&self) -> ssh_link_core::HostConfig {
-        use ssh_link_core::{AuthMethod, ConnectionKind, HostConfig};
-        // `-i` wins over a password: that is what the user asked for.
-        let auth = match (&self.key_path, &self.password) {
-            (Some(key_path), _) => AuthMethod::PrivateKey {
-                key_path: key_path.clone(),
-                passphrase: None,
-            },
-            (None, Some(password)) => AuthMethod::Password {
-                password: password.clone(),
-            },
-            (None, None) => AuthMethod::Agent,
-        };
-        HostConfig {
-            id: format!("quick-{}", uuid::Uuid::new_v4()),
-            name: self.display_name(),
-            kind: ConnectionKind::Ssh,
-            host: self.host.clone(),
-            port: self.port,
-            username: self.username.clone(),
-            auth,
-            terminal: self.terminal.clone(),
-            keepalive_interval: 30,
-            ..Default::default()
-        }
     }
 }
