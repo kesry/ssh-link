@@ -119,6 +119,13 @@ pub async fn test_connection(host: HostConfig) -> Result<String, String> {
     ssh_link_core::ssh::test_connection(&host).await
 }
 
+/// Remove stored host keys for `host:port` from `known_hosts` after the user
+/// confirmed that the server key change is legitimate.
+#[tauri::command]
+pub fn clear_known_host(host: String, port: u16) -> Result<usize, String> {
+    ssh_link_core::ssh::clear_known_host(&host, port)
+}
+
 // --- saved hosts -----------------------------------------------------------
 
 #[tauri::command]

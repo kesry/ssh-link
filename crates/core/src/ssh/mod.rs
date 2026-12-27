@@ -20,6 +20,13 @@ use crate::session::SessionEvent;
 
 mod known_hosts;
 
+/// Forget the stored host keys for `host:port` (after the user confirmed that
+/// the server key change is legitimate). Returns how many entries were removed.
+pub fn clear_known_host(host: &str, port: u16) -> Result<usize, String> {
+    let path = known_hosts::default_known_hosts_path()?;
+    known_hosts::remove_host_entries(host, port, &path)
+}
+
 /// Shared, lazily-populated connection handle. `Handle` is `Send` but not
 /// `Sync`, so it lives behind an async mutex.
 pub type SharedHandle = Arc<Mutex<client::Handle<ClientHandler>>>;

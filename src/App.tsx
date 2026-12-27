@@ -186,7 +186,11 @@ export default function App() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
     onSessionStatus((id, status, message) => {
-      if (!disposed) updateSessionStatus(id, status, message);
+      if (disposed) return;
+      updateSessionStatus(id, status, message);
+      // A changed server key rejects the connection: offer to forget the old
+      // known_hosts entry and reconnect, instead of leaving the user stuck.
+      if (status === "error") void useStore.getState().offerHostKeyReset(id, message);
     }).then((fn) => (disposed ? fn() : unlisteners.push(fn)));
     onSessionExit((id) => {
       if (disposed) return;

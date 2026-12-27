@@ -26,6 +26,8 @@ export type SettingsTab = "storage" | "general" | "host" | "ai" | "about";
 
 /** Prevents overlapping metrics polls from stacking up on a slow connection. */
 let metricsRequestInFlight = false;
+/** Session ids for which the host-key prompt is already open. */
+const hostKeyPrompts = new Set<string>();
 
 export interface TransferState {
   active: boolean;
@@ -152,6 +154,8 @@ interface AppState {
   closeSession: (id: string) => Promise<void>;
   setActive: (id: string | null) => void;
   updateSessionStatus: (id: string, status: SessionStatus, message: string) => void;
+  /** After a host-key mismatch, offer to forget the old key and reconnect. */
+  offerHostKeyReset: (id: string, message: string) => Promise<void>;
   removeSession: (id: string) => void;
   /** Close the backend session but keep the tab (shows as disconnected). */
   disconnectSession: (id: string) => Promise<void>;
@@ -714,6 +718,35 @@ export const useStore = create<AppState>()((set, get) => ({
       }
       return { sessions };
     }),
+
+  offerHostKeyReset: async (id, message) => {
+    if (!message.includes("主机密钥校验失败") || !message.includes("不一致")) return;
+    if (hostKeyPrompts.has(id)) return;
+    const session = get().sessions.find((s) => s.id === id);
+    if (!session) return;
+    hostKeyPrompts.add(id);
+    try {
+      const ok = await get().ask({
+        kind: "confirm",
+        title: "主机密钥已变化",
+        message:
+          `${message}\n\n` +
+          "如果确认这台服务器重装过系统或更换了密钥，可以删除 known_hosts 中的旧记录并重新连接。\n" +
+          "注意：如果无法确认，可能是中间人攻击，继续连接可能泄露凭据。\n\n删除旧记录并重新连接吗？",
+      });
+      if (!ok) return;
+      await api.clearKnownHost(session.host, session.port);
+      await get().reconnectSession(id);
+    } catch (e) {
+      void get().ask({
+        kind: "alert",
+        title: "清除主机密钥失败",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      hostKeyPrompts.delete(id);
+    }
+  },
 
   removeSession: (id) =>
     set((s) => {

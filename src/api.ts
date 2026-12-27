@@ -26,6 +26,9 @@ export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   testConnection: (host: HostConfig) => invoke<string>("test_connection", { host }),
+  /** Remove the known_hosts entries of host:port (user confirmed key change). */
+  clearKnownHost: (host: string, port: number) =>
+    invoke<number>("clear_known_host", { host, port }),
 
   listHosts: () => invoke<HostConfig[]>("list_hosts"),
   saveHost: (host: HostConfig) => invoke<HostConfig>("save_host", { host }),

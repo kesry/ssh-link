@@ -253,6 +253,55 @@ pub fn verify_host_key(
     ))
 }
 
+/// Remove every pinned-key entry that names `host` / `[host]:port` from `path`.
+///
+/// Used after the user confirmed that a server key change is legitimate. Plain,
+/// wildcard and hashed pins for the host go; `@revoked` / `@cert-authority`
+/// lines are kept because they express policy, not a key that changed. The
+/// next connection records the presented key again (TOFU). Returns how many
+/// lines were removed.
+pub fn remove_host_entries(host: &str, port: u16, path: &Path) -> Result<usize, String> {
+    let _guard = KNOWN_HOSTS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("读取 known_hosts 失败（{}）：{e}", path.display())),
+    };
+    let host_port = host_port(host, port);
+    let mut kept = String::with_capacity(text.len());
+    let mut removed = 0usize;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        let mut matches = false;
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            let mut words = trimmed.split_whitespace();
+            let first = words.next().unwrap_or("");
+            // Marked lines (`@revoked`, `@cert-authority`) are policy entries,
+            // not pins: keep them when forgetting an old host key.
+            if !first.starts_with('@') {
+                matches = !first.is_empty()
+                    && first
+                        .split(',')
+                        .any(|p| pattern_matches(&parse_pattern(p), &host_port));
+            }
+        }
+        if matches {
+            removed += 1;
+        } else {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    if removed > 0 {
+        crate::fsio::write_atomic(path, kept.as_bytes()).map_err(|e| {
+            format!("写入 known_hosts 失败（{}）：{e}", path.display())
+        })?;
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,5 +443,37 @@ mod tests {
         assert!(wildcard_match("10.0.0.5", "10.0.0.*"));
         assert!(wildcard_match("[10.0.0.5]:2222", "[10.0.0.*]:2222"));
         assert!(wildcard_match("Host.Example.COM", "host.example.com"));
+    }
+
+    #[test]
+    fn removing_a_host_drops_only_its_entries() {
+        let (dir, path) = temp_path();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &path,
+            format!(
+                "# comment\n\
+                 example.com ssh-ed25519 {KEY_A}\n\
+                 [example.com]:2222 ssh-ed25519 {KEY_A}\n\
+                 other.test ssh-ed25519 {KEY_A}\n\
+                 @revoked example.com ssh-ed25519 {KEY_A}\n"
+            ),
+        )
+        .unwrap();
+        // Port 22 only: the [example.com]:2222 entry stays, and so does the
+        // @revoked policy line.
+        assert_eq!(remove_host_entries("example.com", 22, &path).unwrap(), 1);
+        let left = std::fs::read_to_string(&path).unwrap();
+        assert!(left.contains("# comment"));
+        assert!(left.contains("[example.com]:2222"));
+        assert!(left.contains("other.test"));
+        assert!(left.contains("@revoked example.com"));
+        assert!(!left.contains("\nexample.com "));
+        // The next check learns the new key instead of rejecting it.
+        assert!(matches!(
+            verify_host_key("example.com", 22, &key(KEY_B), &path).unwrap(),
+            HostKeyStatus::Learned { .. }
+        ));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

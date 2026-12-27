@@ -155,6 +155,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::test_connection,
+            commands::clear_known_host,
             commands::list_hosts,
             commands::save_host,
             commands::delete_host,
