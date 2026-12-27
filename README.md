@@ -124,8 +124,9 @@ pnpm build   # frontend typecheck + production build
   in the tab, whatever label the link carries.
 - Credentials are never kept in the repository tree. CI reads its token from
   GitHub Actions secrets (`${{ secrets.github_token }}`); local git
-  credentials live outside the workspace in the user's credential store
-  (`~/.git-credentials`, mode 0600).
+  credentials are kept out of version control in the repository-local
+  `.git/credentials` (mode 0600), used through a repository-local
+  `credential.helper` — no global credential file is needed.
 
 ## License
 

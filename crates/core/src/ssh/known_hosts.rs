@@ -295,9 +295,8 @@ pub fn remove_host_entries(host: &str, port: u16, path: &Path) -> Result<usize, 
         }
     }
     if removed > 0 {
-        crate::fsio::write_atomic(path, kept.as_bytes()).map_err(|e| {
-            format!("写入 known_hosts 失败（{}）：{e}", path.display())
-        })?;
+        crate::fsio::write_atomic(path, kept.as_bytes())
+            .map_err(|e| format!("写入 known_hosts 失败（{}）：{e}", path.display()))?;
     }
     Ok(removed)
 }
