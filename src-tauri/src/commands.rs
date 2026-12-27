@@ -302,8 +302,12 @@ pub async fn sftp_upload_finish(
 }
 
 #[tauri::command]
-pub async fn sftp_upload_abort(manager: State<'_, SessionManager>, upload_id: String) {
+pub async fn sftp_upload_abort(
+    manager: State<'_, SessionManager>,
+    upload_id: String,
+) -> Result<(), String> {
     manager.upload_abort(&upload_id).await;
+    Ok(())
 }
 
 #[tauri::command]
